@@ -1,3 +1,4 @@
+
 name: Build Sonicly APK
 
 on:
@@ -20,16 +21,19 @@ jobs:
           mkdir project
           unzip Sonicly-Android.zip -d project
           PROJECT_DIR=$(find project -name settings.gradle.kts -printf '%h\n' | head -n 1)
-          echo "PROJECT_DIR=$PROJECT_DIR" >> $GITHUB_ENV
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
       - name: Set up Java
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+
+      - name: Accept Android SDK licenses
+        run: yes | sdkmanager --licenses
 
       - name: Build APK
         run: |
@@ -41,3 +45,5 @@ jobs:
         with:
           name: Sonicly-APK
           path: '**/build/outputs/apk/debug/*.apk'
+          if-no-files-found: error
+          
