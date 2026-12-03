@@ -1,4 +1,3 @@
-
 name: Build Sonicly APK
 
 on:
@@ -6,29 +5,25 @@ on:
   push:
     paths:
       - 'Sonicly-Android.zip'
+      - 'android-source-inspection/**'
       - '.github/workflows/build-android.yml'
 
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Extract Sonicly project
+      - name: Locate Android project
         run: |
-          mkdir project
-          unzip Sonicly-Android.zip -d project
-          PROJECT_DIR=$(find project -name settings.gradle.kts -printf '%h\n' | head -n 1)
-          if [ -z "$PROJECT_DIR" ]; then
-            echo "Project settings file not found"
+          PROJECT_DIR="$GITHUB_WORKSPACE/android-source-inspection/Sonicly-Android.zip"
+          if [ ! -f "$PROJECT_DIR/settings.gradle.kts" ]; then
+            echo "Extracted Android project not found"
             exit 1
           fi
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-      - name: Add AndroidX Media dependency
-        run: |
-          sed -i '/dependencies {/a\    implementation("androidx.media:media:1.7.0")' "$PROJECT_DIR/app/build.gradle.kts"
+
       - name: Set up Java
         uses: actions/setup-java@v5
         with:
@@ -63,4 +58,3 @@ jobs:
           name: Sonicly-APK
           path: '**/build/outputs/apk/debug/*.apk'
           if-no-files-found: error
-          
