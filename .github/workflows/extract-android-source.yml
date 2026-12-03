@@ -1,0 +1,34 @@
+name: Extract Android source for inspection
+
+on:
+  push:
+    paths:
+      - '.github/workflows/extract-android-source.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Extract project archive
+        run: |
+          test -f Sonicly-Android.zip
+          mkdir -p android-source-inspection
+          unzip -oq Sonicly-Android.zip -d android-source-inspection
+          find android-source-inspection -type d -name .git -prune -exec rm -rf {} +
+          test -n "$(find android-source-inspection -type f | head -n 1)"
+
+      - name: Commit extracted source
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add android-source-inspection
+          git commit -m "Extract Android source for inspection"
+          git push
