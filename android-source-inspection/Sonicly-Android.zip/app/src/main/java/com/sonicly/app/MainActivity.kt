@@ -24,6 +24,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         val url = findViewById<EditText>(R.id.audioUrl)
+        val chapterName = findViewById<EditText>(R.id.chapterName)
+
         findViewById<Button>(R.id.playButton).setOnClickListener {
             val stream = url.text.toString().trim()
             if (!stream.startsWith("https://")) {
@@ -36,8 +38,20 @@ class MainActivity : AppCompatActivity() {
             }
             ContextCompat.startForegroundService(this, intent)
         }
+
         findViewById<Button>(R.id.pauseButton).setOnClickListener {
             startService(Intent(this, MusicPlaybackService::class.java).setAction(MusicPlaybackService.ACTION_PAUSE))
+        }
+
+        findViewById<Button>(R.id.saveChapterButton).setOnClickListener {
+            val name = chapterName.text.toString().trim()
+            val intent = Intent(this, MusicPlaybackService::class.java).apply {
+                action = MusicPlaybackService.ACTION_SAVE_CHAPTER
+                putExtra(MusicPlaybackService.EXTRA_CHAPTER_TITLE, name)
+            }
+            startService(intent)
+            chapterName.text.clear()
+            Toast.makeText(this, "Saving chapter at the current playback position…", Toast.LENGTH_SHORT).show()
         }
     }
 }
