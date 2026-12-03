@@ -52,14 +52,19 @@ jobs:
           cd "$PROJECT_DIR"
           gradle assembleDebug
 
-      - name: Report debug signing SHA-1 for Google authentication setup
+      - name: Report APK signing SHA-1 for Google authentication setup
         run: |
-          if [ -f "$HOME/.android/debug.keystore" ]; then
-            keytool -list -v -keystore "$HOME/.android/debug.keystore" -storepass android -keypass android | grep -E 'SHA1:|SHA-1:'
-          else
-            echo "Debug keystore was not generated; Google sign-in setup needs the build signing fingerprint."
+          APK=$(find "$PROJECT_DIR" -path '*/build/outputs/apk/debug/*.apk' -type f | head -n 1)
+          if [ -z "$APK" ]; then
+            echo "Debug APK not found."
             exit 1
           fi
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)
+          if [ -z "$APKSIGNER" ]; then
+            echo "apksigner not found."
+            exit 1
+          fi
+          "$APKSIGNER" verify --print-certs "$APK" | grep -E 'SHA-1 digest:|Signer #1 certificate SHA-1 digest:'
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
