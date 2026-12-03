@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.DocumentsContract
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.ValueCallback
@@ -14,19 +15,26 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Toast
+import android.util.Base64
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import org.json.JSONObject
+import java.util.concurrent.Executors
 
 class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
     private val fileChooserRequestCode = 501
+    private val musicFolderRequestCode = 502
+    private val storageExecutor = Executors.newSingleThreadExecutor()
 
     companion object {
         private const val SONICLY_URL = "https://sonicly-cvyk86.v2.appdeploy.ai/"
+        private const val STORAGE_PREFS = "sonicly_phone_storage"
+        private const val TREE_URI_KEY = "music_tree_uri"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -133,6 +141,55 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun hasMusicFolder(): Boolean =
+            !getSharedPreferences(STORAGE_PREFS, MODE_PRIVATE).getString(TREE_URI_KEY, null).isNullOrBlank()
+
+        @JavascriptInterface
+        fun chooseMusicFolder() {
+            runOnUiThread {
+                try {
+                    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                            Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                            Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
+                            Intent.FLAG_GRANT_PREFIX_URI_PERMISSION)
+                    }
+                    startActivityForResult(intent, musicFolderRequestCode)
+                } catch (_: Exception) {
+                    Toast.makeText(this@MainActivity, "Phone folder picker is unavailable", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun savePlaylistFile(playlistName: String, fileName: String, mimeType: String, base64Data: String) {
+            val rawTree = getSharedPreferences(STORAGE_PREFS, MODE_PRIVATE).getString(TREE_URI_KEY, null)
+            if (rawTree.isNullOrBlank()) {
+                notifyStorageResult(false, fileName, "Choose a phone folder first.")
+                return
+            }
+            storageExecutor.execute {
+                try {
+                    val treeUri = Uri.parse(rawTree)
+                    val soniclyFolder = findOrCreateDirectory(treeUri, treeUri, "Sonicly")
+                    val playlistsFolder = findOrCreateDirectory(treeUri, soniclyFolder, "Playlists")
+                    val safePlaylist = safeName(playlistName).ifBlank { "Playlist" }
+                    val targetFolder = findOrCreateDirectory(treeUri, playlistsFolder, safePlaylist)
+                    val safeFile = safeName(fileName).ifBlank { "audio-file" }
+                    val contentType = mimeType.ifBlank { "application/octet-stream" }
+                    val target = DocumentsContract.createDocument(contentResolver, targetFolder, contentType, safeFile)
+                        ?: throw IllegalStateException("Android could not create the audio file")
+                    val bytes = Base64.decode(base64Data, Base64.DEFAULT)
+                    contentResolver.openOutputStream(target, "w")?.use { it.write(bytes) }
+                        ?: throw IllegalStateException("Android could not write the audio file")
+                    notifyStorageResult(true, safeFile, "Saved to Music/Sonicly/Playlists/$safePlaylist")
+                } catch (e: Exception) {
+                    notifyStorageResult(false, fileName, e.message ?: "Could not save this file to phone storage.")
+                }
+            }
+        }
+
+        @JavascriptInterface
         fun getState(): String {
             val prefs = getSharedPreferences("sonicly_player_state", MODE_PRIVATE)
             return JSONObject()
@@ -145,6 +202,50 @@ class MainActivity : AppCompatActivity() {
         private fun sendPlayerAction(action: String) {
             val intent = Intent(this@MainActivity, MusicPlaybackService::class.java).setAction(action)
             ContextCompat.startForegroundService(this@MainActivity, intent)
+        }
+    }
+
+    private fun safeName(value: String): String =
+        value.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim().take(100)
+
+    private fun findOrCreateDirectory(treeUri: Uri, parentUri: Uri, name: String): Uri {
+        val parentId = DocumentsContract.getDocumentId(parentUri)
+        val children = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentId)
+        contentResolver.query(
+            children,
+            arrayOf(
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_MIME_TYPE
+            ),
+            null, null, null
+        )?.use { cursor ->
+            val idColumn = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+            val nameColumn = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+            val typeColumn = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_MIME_TYPE)
+            while (cursor.moveToNext()) {
+                if (cursor.getString(nameColumn) == name &&
+                    cursor.getString(typeColumn) == DocumentsContract.Document.MIME_TYPE_DIR) {
+                    return DocumentsContract.buildDocumentUriUsingTree(treeUri, cursor.getString(idColumn))
+                }
+            }
+        }
+        return DocumentsContract.createDocument(
+            contentResolver, parentUri, DocumentsContract.Document.MIME_TYPE_DIR, name
+        ) ?: throw IllegalStateException("Could not create the $name folder")
+    }
+
+    private fun notifyStorageResult(ok: Boolean, fileName: String, message: String) {
+        runOnUiThread {
+            Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+            val detail = JSONObject()
+                .put("ok", ok)
+                .put("fileName", fileName)
+                .put("message", message)
+            webView.evaluateJavascript(
+                "window.dispatchEvent(new CustomEvent('sonicly-storage-result',{detail:$detail}));",
+                null
+            )
         }
     }
 
@@ -163,6 +264,24 @@ class MainActivity : AppCompatActivity() {
             } else null
             callback.onReceiveValue(results)
             filePathCallback = null
+        } else if (requestCode == musicFolderRequestCode) {
+            if (resultCode == RESULT_OK && data?.data != null) {
+                val uri = data.data!!
+                val flags = data.flags and
+                    (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                try {
+                    contentResolver.takePersistableUriPermission(uri, flags)
+                    getSharedPreferences(STORAGE_PREFS, MODE_PRIVATE).edit()
+                        .putString(TREE_URI_KEY, uri.toString()).apply()
+                    webView.evaluateJavascript(
+                        "window.dispatchEvent(new CustomEvent('sonicly-folder-selected',{detail:{ready:true}}));",
+                        null
+                    )
+                    Toast.makeText(this, "Sonicly phone folder connected", Toast.LENGTH_SHORT).show()
+                } catch (e: Exception) {
+                    Toast.makeText(this, "Could not keep access to this folder", Toast.LENGTH_LONG).show()
+                }
+            }
         }
     }
 
@@ -182,6 +301,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        storageExecutor.shutdownNow()
         webView.destroy()
         super.onDestroy()
     }
