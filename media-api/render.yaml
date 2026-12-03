@@ -1,0 +1,9 @@
+services:
+  - type: web
+    name: sonicly-media-api
+    runtime: docker
+    dockerfilePath: ./media-api/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    plan: free
+    autoDeploy: true
