@@ -1,0 +1,10 @@
+<resources>
+    <style name="Theme.Sonicly" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="colorPrimary">#7657F6</item>
+        <item name="colorPrimaryVariant">#5136C9</item>
+        <item name="colorSecondary">#24C6A5</item>
+        <item name="android:fontFamily">sans</item>
+        <item name="android:statusBarColor">#11111B</item>
+        <item name="android:navigationBarColor">#11111B</item>
+    </style>
+</resources>

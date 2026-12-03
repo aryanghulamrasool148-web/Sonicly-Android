@@ -1,0 +1,34 @@
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="#11111B">
+    <LinearLayout android:orientation="vertical" android:padding="24dp"
+        android:layout_width="match_parent" android:layout_height="wrap_content">
+        <TextView android:text="SONICLY" android:textColor="#FFFFFF"
+            android:textSize="30sp" android:textStyle="bold"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"/>
+        <TextView android:text="Your music, your way." android:textColor="#B8B6C8"
+            android:textSize="15sp" android:layout_marginTop="6dp"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"/>
+        <TextView android:text="Audio stream URL" android:textColor="#FFFFFF"
+            android:layout_marginTop="32dp" android:layout_width="wrap_content"
+            android:layout_height="wrap_content"/>
+        <EditText android:id="@+id/audioUrl" android:hint="https://example.com/audio.mp3"
+            android:inputType="textUri" android:singleLine="true"
+            android:textColor="#FFFFFF" android:textColorHint="#88869A"
+            android:backgroundTint="#7657F6" android:layout_width="match_parent"
+            android:layout_height="wrap_content"/>
+        <Button android:id="@+id/playButton" android:text="Play in background"
+            android:layout_marginTop="16dp" android:layout_width="match_parent"
+            android:layout_height="wrap_content"/>
+        <Button android:id="@+id/pauseButton" android:text="Pause"
+            android:layout_width="match_parent" android:layout_height="wrap_content"/>
+        <TextView android:text="The notification includes playback controls and chapter back/forward actions. Chapter actions use 30-second markers as a starter; customize them in the source."
+            android:textColor="#B8B6C8" android:textSize="13sp"
+            android:layout_marginTop="22dp" android:layout_width="match_parent"
+            android:layout_height="wrap_content"/>
+        <TextView android:text="Starter build: this native project is not yet the complete Sonicly web app. Playlists, accounts, friends, and messaging are not ported into this starter."
+            android:textColor="#FFCC80" android:textSize="13sp"
+            android:layout_marginTop="18dp" android:layout_width="match_parent"
+            android:layout_height="wrap_content"/>
+    </LinearLayout>
+</ScrollView>
