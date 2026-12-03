@@ -209,7 +209,7 @@ class MainActivity : AppCompatActivity() {
         value.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim().take(100)
 
     private fun findOrCreateDirectory(treeUri: Uri, parentUri: Uri, name: String): Uri {
-        val parentId = DocumentsContract.getDocumentId(parentUri)
+        val parentId = if (DocumentsContract.isTreeUri(parentUri)) DocumentsContract.getTreeDocumentId(parentUri) else DocumentsContract.getDocumentId(parentUri)
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentId)
         contentResolver.query(
             children,
