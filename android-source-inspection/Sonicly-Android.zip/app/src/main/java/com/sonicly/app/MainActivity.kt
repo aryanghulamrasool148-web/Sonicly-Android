@@ -3,19 +3,28 @@ package com.sonicly.app
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.widget.Button
-import android.widget.EditText
-import android.widget.Toast
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 
 class MainActivity : AppCompatActivity() {
+    private lateinit var webView: WebView
+
+    companion object {
+        private const val SONICLY_URL = "https://sonicly-cvyk86.v2.appdeploy.ai/"
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_main)
 
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
@@ -23,35 +32,68 @@ class MainActivity : AppCompatActivity() {
             ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 10)
         }
 
-        val url = findViewById<EditText>(R.id.audioUrl)
-        val chapterName = findViewById<EditText>(R.id.chapterName)
-
-        findViewById<Button>(R.id.playButton).setOnClickListener {
-            val stream = url.text.toString().trim()
-            if (!stream.startsWith("https://")) {
-                Toast.makeText(this, "Enter a valid HTTPS audio URL", Toast.LENGTH_LONG).show()
-                return@setOnClickListener
+        webView = WebView(this)
+        webView.layoutParams = android.view.ViewGroup.LayoutParams(
+            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+            android.view.ViewGroup.LayoutParams.MATCH_PARENT
+        )
+        webView.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            databaseEnabled = true
+            mediaPlaybackRequiresUserGesture = false
+            cacheMode = WebSettings.LOAD_DEFAULT
+            allowFileAccess = false
+            allowContentAccess = true
+            javaScriptCanOpenWindowsAutomatically = true
+            setSupportMultipleWindows(false)
+        }
+        webView.webChromeClient = WebChromeClient()
+        webView.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                val uri = request.url
+                return if (uri.scheme == "https" && uri.host == Uri.parse(SONICLY_URL).host) {
+                    false
+                } else if (uri.scheme == "https" || uri.scheme == "http") {
+                    startActivity(Intent(Intent.ACTION_VIEW, uri))
+                    true
+                } else {
+                    true
+                }
             }
-            val intent = Intent(this, MusicPlaybackService::class.java).apply {
-                action = MusicPlaybackService.ACTION_PLAY
-                putExtra(MusicPlaybackService.EXTRA_URL, stream)
-            }
-            ContextCompat.startForegroundService(this, intent)
         }
 
-        findViewById<Button>(R.id.pauseButton).setOnClickListener {
-            startService(Intent(this, MusicPlaybackService::class.java).setAction(MusicPlaybackService.ACTION_PAUSE))
+        setContentView(webView)
+        if (savedInstanceState != null) {
+            webView.restoreState(savedInstanceState)
+        } else {
+            webView.loadUrl(SONICLY_URL)
         }
 
-        findViewById<Button>(R.id.saveChapterButton).setOnClickListener {
-            val name = chapterName.text.toString().trim()
-            val intent = Intent(this, MusicPlaybackService::class.java).apply {
-                action = MusicPlaybackService.ACTION_SAVE_CHAPTER
-                putExtra(MusicPlaybackService.EXTRA_CHAPTER_TITLE, name)
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (webView.canGoBack()) webView.goBack() else finish()
             }
-            startService(intent)
-            chapterName.text.clear()
-            Toast.makeText(this, "Saving chapter at the current playback position…", Toast.LENGTH_SHORT).show()
-        }
+        })
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        webView.saveState(outState)
+        super.onSaveInstanceState(outState)
+    }
+
+    override fun onPause() {
+        webView.onPause()
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        webView.onResume()
+    }
+
+    override fun onDestroy() {
+        webView.destroy()
+        super.onDestroy()
     }
 }
