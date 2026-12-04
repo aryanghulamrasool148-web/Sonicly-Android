@@ -147,14 +147,41 @@ class MainActivity : AppCompatActivity() {
         fun requestOverlayPermission() {
             runOnUiThread {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this@MainActivity)) {
+                    val packageIntent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
                     try {
-                        val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + packageName))
-                        startActivity(intent)
+                        startActivity(packageIntent)
                     } catch (_: Exception) {
-                        Toast.makeText(this@MainActivity, "Open Android Settings > Apps > Sonicly > Display over other apps", Toast.LENGTH_LONG).show()
+                        try {
+                            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                        } catch (_: Exception) {
+                            Toast.makeText(this@MainActivity, "Settings > Apps > Sonicly > Display over other apps", Toast.LENGTH_LONG).show()
+                        }
                     }
                 } else {
-                    Toast.makeText(this@MainActivity, "Display over other apps permission is already allowed", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@MainActivity, "Display over other apps is already allowed", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun openNotificationSettings() {
+            runOnUiThread {
+                try {
+                    val channelIntent = if (Build.VERSION.SDK_INT >= 26) {
+                        Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                            .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                            .putExtra(Settings.EXTRA_CHANNEL_ID, MusicPlaybackService.CHANNEL_ID)
+                    } else {
+                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
+                    }
+                    startActivity(channelIntent)
+                } catch (_: Exception) {
+                    try {
+                        startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                            .putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+                    } catch (_: Exception) {
+                        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                    }
                 }
             }
         }
