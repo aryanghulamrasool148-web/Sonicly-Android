@@ -11,6 +11,7 @@
         android:label="Sonicly"
         android:theme="@style/Theme.Sonicly"
         android:usesCleartextTraffic="false">
+        <meta-data android:name="com.sonicly.app.AUTHOR" android:value="Aryan" />
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
