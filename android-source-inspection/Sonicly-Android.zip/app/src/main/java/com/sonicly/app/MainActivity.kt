@@ -125,7 +125,6 @@ class MainActivity : AppCompatActivity() {
 
     inner class SoniclyBridge {
         @JavascriptInterface
-        @JavascriptInterface
         fun updateWebPlayback(title: String, artist: String, playing: Boolean, position: Double, duration: Double) {
             val intent = Intent(this@MainActivity, MusicPlaybackService::class.java)
                 .setAction(MusicPlaybackService.ACTION_WEB_STATE)
