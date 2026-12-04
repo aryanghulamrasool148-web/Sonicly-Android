@@ -10,14 +10,17 @@ import android.os.Build
 import android.os.IBinder
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
+import androidx.media.session.MediaSessionCompat
+import androidx.media.session.PlaybackStateCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import android.support.v4.media.MediaMetadataCompat
 import org.json.JSONArray
-import org.json.JSONObject
 
 class MusicPlaybackService : Service() {
     private var player: ExoPlayer? = null
+    private var mediaSession: MediaSessionCompat? = null
     private var trackTitle = "Sonicly"
     private var trackArtist = "Music player"
 
@@ -25,6 +28,20 @@ class MusicPlaybackService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        createChannel()
+        mediaSession = MediaSessionCompat(this, "SoniclyPlayback").apply {
+            setFlags(MediaSessionCompat.FLAG_HANDLES_MEDIA_BUTTONS or MediaSessionCompat.FLAG_HANDLES_TRANSPORT_CONTROLS)
+            setCallback(object : MediaSessionCompat.Callback() {
+                override fun onPlay() { player?.play(); updateState(); refreshNotification() }
+                override fun onPause() { player?.pause(); updateState(); refreshNotification() }
+                override fun onSeekTo(pos: Long) { player?.seekTo(pos); updateState(); refreshNotification() }
+                override fun onSkipToPrevious() { seekToPreviousChapter(); updateState(); refreshNotification() }
+                override fun onSkipToNext() { seekToNextChapter(); updateState(); refreshNotification() }
+                override fun onFastForward() { player?.seekTo((player?.currentPosition ?: 0L) + 10_000L); updateState(); refreshNotification() }
+                override fun onRewind() { player?.seekTo(((player?.currentPosition ?: 0L) - 10_000L).coerceAtLeast(0L)); updateState(); refreshNotification() }
+            })
+            isActive = true
+        }
         player = ExoPlayer.Builder(this).build().also { exo ->
             exo.addListener(object : Player.Listener {
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -35,9 +52,12 @@ class MusicPlaybackService : Service() {
                     updateState()
                     refreshNotification()
                 }
+                override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                    updateState()
+                    refreshNotification()
+                }
             })
         }
-        createChannel()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -65,7 +85,11 @@ class MusicPlaybackService : Service() {
             ACTION_SET_CHAPTERS -> intent.getStringExtra(EXTRA_CHAPTERS)?.let { saveChapters(it) }
         }
         updateState()
-        if ((player?.mediaItemCount ?: 0) > 0) refreshNotification()
+        if ((player?.mediaItemCount ?: 0) > 0) {
+            if (Build.VERSION.SDK_INT >= 29) startForeground(NOTIFICATION_ID, buildNotification(), android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+            else startForeground(NOTIFICATION_ID, buildNotification())
+            refreshNotification()
+        }
         return START_STICKY
     }
 
@@ -120,46 +144,82 @@ class MusicPlaybackService : Service() {
 
     private fun seekToPreviousChapter() {
         val position = player?.currentPosition ?: return
-        val previous = savedChapters().lastOrNull { it.position < position - 1500L }
-        if (previous != null) player?.seekTo(previous.position)
+        savedChapters().lastOrNull { it.position < position - 1500L }?.let { player?.seekTo(it.position) }
     }
 
     private fun seekToNextChapter() {
         val position = player?.currentPosition ?: return
-        val next = savedChapters().firstOrNull { it.position > position + 1500L }
-        if (next != null) player?.seekTo(next.position)
+        savedChapters().firstOrNull { it.position > position + 1500L }?.let { player?.seekTo(it.position) }
     }
 
     private fun updateState() {
         val current = player
+        val position = current?.currentPosition ?: 0L
+        val duration = (current?.duration ?: 0L).coerceAtLeast(0L)
+        val playing = current?.isPlaying == true
         getSharedPreferences("sonicly_player_state", MODE_PRIVATE).edit()
-            .putLong("position", current?.currentPosition ?: 0L)
-            .putLong("duration", (current?.duration ?: 0L).coerceAtLeast(0L))
-            .putBoolean("playing", current?.isPlaying == true)
+            .putLong("position", position)
+            .putLong("duration", duration)
+            .putBoolean("playing", playing)
             .apply()
+        mediaSession?.setMetadata(
+            MediaMetadataCompat.Builder()
+                .putString(MediaMetadataCompat.METADATA_KEY_TITLE, trackTitle)
+                .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, trackArtist)
+                .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, duration)
+                .build()
+        )
+        val actions = PlaybackStateCompat.ACTION_PLAY or PlaybackStateCompat.ACTION_PAUSE or
+            PlaybackStateCompat.ACTION_PLAY_PAUSE or PlaybackStateCompat.ACTION_SEEK_TO or
+            PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS or PlaybackStateCompat.ACTION_SKIP_TO_NEXT or
+            PlaybackStateCompat.ACTION_REWIND or PlaybackStateCompat.ACTION_FAST_FORWARD
+        val state = when (current?.playbackState) {
+            Player.STATE_BUFFERING -> PlaybackStateCompat.STATE_BUFFERING
+            Player.STATE_READY -> if (playing) PlaybackStateCompat.STATE_PLAYING else PlaybackStateCompat.STATE_PAUSED
+            Player.STATE_ENDED -> PlaybackStateCompat.STATE_STOPPED
+            else -> if (playing) PlaybackStateCompat.STATE_PLAYING else PlaybackStateCompat.STATE_PAUSED
+        }
+        mediaSession?.setPlaybackState(
+            PlaybackStateCompat.Builder()
+                .setActions(actions)
+                .setState(state, position, if (playing) 1f else 0f)
+                .build()
+        )
     }
 
     private fun refreshNotification() {
         if ((player?.mediaItemCount ?: 0) > 0) {
+            updateState()
             getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification())
         }
     }
 
     private fun buildNotification(): Notification {
         val playing = player?.isPlaying == true
+        val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
+        val contentIntent = launchIntent?.let {
+            PendingIntent.getActivity(this, 90, it, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        }
+        val style = androidx.media.app.NotificationCompat.MediaStyle()
+            .setMediaSession(mediaSession?.sessionToken)
+            .setShowActionsInCompactView(0, 2, 4)
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_media_play)
             .setContentTitle(trackTitle)
             .setContentText(trackArtist)
+            .setContentIntent(contentIntent)
+            .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setOngoing(playing)
             .setOnlyAlertOnce(true)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .addAction(android.R.drawable.ic_media_previous, "Previous chapter", action(ACTION_CHAPTER_BACK, 1))
             .addAction(android.R.drawable.ic_media_rew, "−10 sec", action(ACTION_BACK, 2))
             .addAction(if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play,
                 if (playing) "Pause" else "Play", action(ACTION_TOGGLE, 3))
             .addAction(android.R.drawable.ic_media_ff, "+10 sec", action(ACTION_FORWARD, 4))
             .addAction(android.R.drawable.ic_media_next, "Next chapter", action(ACTION_CHAPTER_NEXT, 5))
-            .setStyle(androidx.media.app.NotificationCompat.MediaStyle().setShowActionsInCompactView(0, 2, 4))
+            .setStyle(style)
             .build()
     }
 
@@ -171,13 +231,23 @@ class MusicPlaybackService : Service() {
 
     private fun createChannel() {
         if (Build.VERSION.SDK_INT >= 26) {
-            val channel = NotificationChannel(CHANNEL_ID, "Sonicly playback", NotificationManager.IMPORTANCE_LOW)
-            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+            val manager = getSystemService(NotificationManager::class.java)
+            val existing = manager.getNotificationChannel(CHANNEL_ID)
+            if (existing == null) {
+                val channel = NotificationChannel(CHANNEL_ID, "Sonicly playback", NotificationManager.IMPORTANCE_LOW).apply {
+                    description = "Music playback controls and current track"
+                    lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                }
+                manager.createNotificationChannel(channel)
+            }
         }
     }
 
     override fun onDestroy() {
         updateState()
+        mediaSession?.isActive = false
+        mediaSession?.release()
+        mediaSession = null
         player?.release()
         player = null
         super.onDestroy()
