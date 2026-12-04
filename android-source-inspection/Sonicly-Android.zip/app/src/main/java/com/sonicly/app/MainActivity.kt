@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.DocumentsContract
+import android.provider.Settings
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.ValueCallback
@@ -138,6 +139,27 @@ class MainActivity : AppCompatActivity() {
                 .setAction(MusicPlaybackService.ACTION_SET_CHAPTERS)
                 .putExtra(MusicPlaybackService.EXTRA_CHAPTERS, chaptersJson)
             ContextCompat.startForegroundService(this@MainActivity, intent)
+        }
+
+        @JavascriptInterface
+        fun requestOverlayPermission() {
+            runOnUiThread {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this@MainActivity)) {
+                    try {
+                        val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + packageName))
+                        startActivity(intent)
+                    } catch (_: Exception) {
+                        Toast.makeText(this@MainActivity, "Open Android Settings > Apps > Sonicly > Display over other apps", Toast.LENGTH_LONG).show()
+                    }
+                } else {
+                    Toast.makeText(this@MainActivity, "Display over other apps permission is already allowed", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun openStorageAccessSettings() {
+            chooseMusicFolder()
         }
 
         @JavascriptInterface
