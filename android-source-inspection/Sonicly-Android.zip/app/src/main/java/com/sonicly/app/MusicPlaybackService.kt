@@ -23,6 +23,10 @@ class MusicPlaybackService : Service() {
     private var mediaSession: MediaSessionCompat? = null
     private var trackTitle = "Sonicly"
     private var trackArtist = "Music player"
+    private var externalMode = false
+    private var externalPlaying = false
+    private var externalPosition = 0L
+    private var externalDuration = 0L
 
     private data class Chapter(val position: Long, val title: String)
 
@@ -32,13 +36,13 @@ class MusicPlaybackService : Service() {
         mediaSession = MediaSessionCompat(this, "SoniclyPlayback").apply {
             setFlags(MediaSessionCompat.FLAG_HANDLES_MEDIA_BUTTONS or MediaSessionCompat.FLAG_HANDLES_TRANSPORT_CONTROLS)
             setCallback(object : MediaSessionCompat.Callback() {
-                override fun onPlay() { player?.play(); updateState(); refreshNotification() }
-                override fun onPause() { player?.pause(); updateState(); refreshNotification() }
-                override fun onSeekTo(pos: Long) { player?.seekTo(pos); updateState(); refreshNotification() }
-                override fun onSkipToPrevious() { seekToPreviousChapter(); updateState(); refreshNotification() }
-                override fun onSkipToNext() { seekToNextChapter(); updateState(); refreshNotification() }
-                override fun onFastForward() { player?.seekTo((player?.currentPosition ?: 0L) + 10_000L); updateState(); refreshNotification() }
-                override fun onRewind() { player?.seekTo(((player?.currentPosition ?: 0L) - 10_000L).coerceAtLeast(0L)); updateState(); refreshNotification() }
+                override fun onPlay() { if (externalMode) { externalPlaying = true; MainActivity.dispatchNativeMediaAction("play") } else player?.play(); updateState(); refreshNotification() }
+                override fun onPause() { if (externalMode) { externalPlaying = false; MainActivity.dispatchNativeMediaAction("pause") } else player?.pause(); updateState(); refreshNotification() }
+                override fun onSeekTo(pos: Long) { if (externalMode) { externalPosition = pos; MainActivity.dispatchNativeMediaAction("seekto", pos) } else player?.seekTo(pos); updateState(); refreshNotification() }
+                override fun onSkipToPrevious() { if (externalMode) MainActivity.dispatchNativeMediaAction("previoustrack") else seekToPreviousChapter(); updateState(); refreshNotification() }
+                override fun onSkipToNext() { if (externalMode) MainActivity.dispatchNativeMediaAction("nexttrack") else seekToNextChapter(); updateState(); refreshNotification() }
+                override fun onFastForward() { if (externalMode) MainActivity.dispatchNativeMediaAction("seekforward") else player?.seekTo((player?.currentPosition ?: 0L) + 10_000L); updateState(); refreshNotification() }
+                override fun onRewind() { if (externalMode) MainActivity.dispatchNativeMediaAction("seekbackward") else player?.seekTo(((player?.currentPosition ?: 0L) - 10_000L).coerceAtLeast(0L)); updateState(); refreshNotification() }
             })
             isActive = true
         }
@@ -62,7 +66,18 @@ class MusicPlaybackService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
+            ACTION_WEB_STATE -> {
+                externalMode = true
+                trackTitle = intent.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank { "Sonicly" }
+                trackArtist = intent.getStringExtra(EXTRA_ARTIST).orEmpty().ifBlank { "Music player" }
+                externalPlaying = intent.getBooleanExtra(EXTRA_WEB_PLAYING, false)
+                externalPosition = intent.getLongExtra(EXTRA_WEB_POSITION, 0L)
+                externalDuration = intent.getLongExtra(EXTRA_WEB_DURATION, 0L)
+                if (player?.isPlaying == true) player?.pause()
+                startForeground(NOTIFICATION_ID, buildNotification())
+            }
             ACTION_PLAY -> {
+                externalMode = false
                 val url = intent.getStringExtra(EXTRA_URL)
                 trackTitle = intent.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank { "Sonicly" }
                 trackArtist = intent.getStringExtra(EXTRA_ARTIST).orEmpty().ifBlank { "Music player" }
@@ -74,18 +89,18 @@ class MusicPlaybackService : Service() {
                 }
                 startForeground(NOTIFICATION_ID, buildNotification())
             }
-            ACTION_PAUSE -> player?.pause()
-            ACTION_TOGGLE -> if (player?.isPlaying == true) player?.pause() else player?.play()
-            ACTION_BACK -> player?.seekTo(((player?.currentPosition ?: 0L) - 10_000L).coerceAtLeast(0L))
-            ACTION_FORWARD -> player?.seekTo((player?.currentPosition ?: 0L) + 10_000L)
-            ACTION_SEEK -> player?.seekTo(intent.getLongExtra(EXTRA_POSITION, 0L))
-            ACTION_CHAPTER_BACK -> seekToPreviousChapter()
-            ACTION_CHAPTER_NEXT -> seekToNextChapter()
+            ACTION_PAUSE -> if (externalMode) { externalPlaying = false; MainActivity.dispatchNativeMediaAction("pause") } else player?.pause()
+            ACTION_TOGGLE -> if (externalMode) { externalPlaying = !externalPlaying; MainActivity.dispatchNativeMediaAction("toggle") } else if (player?.isPlaying == true) player?.pause() else player?.play()
+            ACTION_BACK -> if (externalMode) MainActivity.dispatchNativeMediaAction("seekbackward") else player?.seekTo(((player?.currentPosition ?: 0L) - 10_000L).coerceAtLeast(0L))
+            ACTION_FORWARD -> if (externalMode) MainActivity.dispatchNativeMediaAction("seekforward") else player?.seekTo((player?.currentPosition ?: 0L) + 10_000L)
+            ACTION_SEEK -> if (externalMode) MainActivity.dispatchNativeMediaAction("seekto", intent.getLongExtra(EXTRA_POSITION, 0L)) else player?.seekTo(intent.getLongExtra(EXTRA_POSITION, 0L))
+            ACTION_CHAPTER_BACK -> if (externalMode) MainActivity.dispatchNativeMediaAction("chapterback") else seekToPreviousChapter()
+            ACTION_CHAPTER_NEXT -> if (externalMode) MainActivity.dispatchNativeMediaAction("chapternext") else seekToNextChapter()
             ACTION_SAVE_CHAPTER -> saveCurrentChapter(intent.getStringExtra(EXTRA_CHAPTER_TITLE).orEmpty())
             ACTION_SET_CHAPTERS -> intent.getStringExtra(EXTRA_CHAPTERS)?.let { saveChapters(it) }
         }
         updateState()
-        if ((player?.mediaItemCount ?: 0) > 0) {
+        if (externalMode || (player?.mediaItemCount ?: 0) > 0) {
             if (Build.VERSION.SDK_INT >= 29) startForeground(NOTIFICATION_ID, buildNotification(), android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
             else startForeground(NOTIFICATION_ID, buildNotification())
             refreshNotification()
@@ -154,9 +169,9 @@ class MusicPlaybackService : Service() {
 
     private fun updateState() {
         val current = player
-        val position = current?.currentPosition ?: 0L
-        val duration = (current?.duration ?: 0L).coerceAtLeast(0L)
-        val playing = current?.isPlaying == true
+        val position = if (externalMode) externalPosition else (current?.currentPosition ?: 0L)
+        val duration = if (externalMode) externalDuration else (current?.duration ?: 0L).coerceAtLeast(0L)
+        val playing = if (externalMode) externalPlaying else current?.isPlaying == true
         getSharedPreferences("sonicly_player_state", MODE_PRIVATE).edit()
             .putLong("position", position)
             .putLong("duration", duration)
@@ -173,7 +188,9 @@ class MusicPlaybackService : Service() {
             PlaybackStateCompat.ACTION_PLAY_PAUSE or PlaybackStateCompat.ACTION_SEEK_TO or
             PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS or PlaybackStateCompat.ACTION_SKIP_TO_NEXT or
             PlaybackStateCompat.ACTION_REWIND or PlaybackStateCompat.ACTION_FAST_FORWARD
-        val state = when (current?.playbackState) {
+        val state = if (externalMode) {
+            if (playing) PlaybackStateCompat.STATE_PLAYING else PlaybackStateCompat.STATE_PAUSED
+        } else when (current?.playbackState) {
             Player.STATE_BUFFERING -> PlaybackStateCompat.STATE_BUFFERING
             Player.STATE_READY -> if (playing) PlaybackStateCompat.STATE_PLAYING else PlaybackStateCompat.STATE_PAUSED
             Player.STATE_ENDED -> PlaybackStateCompat.STATE_STOPPED
@@ -188,14 +205,14 @@ class MusicPlaybackService : Service() {
     }
 
     private fun refreshNotification() {
-        if ((player?.mediaItemCount ?: 0) > 0) {
+        if (externalMode || (player?.mediaItemCount ?: 0) > 0) {
             updateState()
             getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification())
         }
     }
 
     private fun buildNotification(): Notification {
-        val playing = player?.isPlaying == true
+        val playing = if (externalMode) externalPlaying else player?.isPlaying == true
         val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
         val contentIntent = launchIntent?.let {
             PendingIntent.getActivity(this, 90, it, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
@@ -256,6 +273,10 @@ class MusicPlaybackService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     companion object {
+        const val ACTION_WEB_STATE = "com.sonicly.WEB_STATE"
+        const val EXTRA_WEB_PLAYING = "web_playing"
+        const val EXTRA_WEB_POSITION = "web_position"
+        const val EXTRA_WEB_DURATION = "web_duration"
         const val ACTION_PLAY = "com.sonicly.PLAY"
         const val ACTION_PAUSE = "com.sonicly.PAUSE"
         const val ACTION_TOGGLE = "com.sonicly.TOGGLE"
