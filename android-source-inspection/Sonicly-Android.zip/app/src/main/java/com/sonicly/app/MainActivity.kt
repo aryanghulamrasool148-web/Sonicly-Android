@@ -33,8 +33,22 @@ class MainActivity : AppCompatActivity() {
     private val fileChooserRequestCode = 501
     private val musicFolderRequestCode = 502
     private val storageExecutor = Executors.newSingleThreadExecutor()
+    private var webPlaybackServiceStarted = false
 
     companion object {
+        @Volatile private var activeActivity: MainActivity? = null
+
+        fun dispatchNativeMediaAction(action: String, positionMs: Long = 0L) {
+            val activity = activeActivity ?: return
+            activity.runOnUiThread {
+                val safeAction = JSONObject.quote(action)
+                activity.webView.evaluateJavascript(
+                    "window.dispatchEvent(new CustomEvent('sonicly-native-media-action',{detail:{action:" + safeAction + ",position:" + (positionMs / 1000.0) + "}}));",
+                    null
+                )
+            }
+        }
+
         private const val SONICLY_URL = "https://sonicly-cvyk86.v2.appdeploy.ai/"
         private const val STORAGE_PREFS = "sonicly_phone_storage"
         private const val TREE_URI_KEY = "music_tree_uri"
@@ -110,6 +124,24 @@ class MainActivity : AppCompatActivity() {
     }
 
     inner class SoniclyBridge {
+        @JavascriptInterface
+        @JavascriptInterface
+        fun updateWebPlayback(title: String, artist: String, playing: Boolean, position: Double, duration: Double) {
+            val intent = Intent(this@MainActivity, MusicPlaybackService::class.java)
+                .setAction(MusicPlaybackService.ACTION_WEB_STATE)
+                .putExtra(MusicPlaybackService.EXTRA_TITLE, title)
+                .putExtra(MusicPlaybackService.EXTRA_ARTIST, artist)
+                .putExtra(MusicPlaybackService.EXTRA_WEB_PLAYING, playing)
+                .putExtra(MusicPlaybackService.EXTRA_WEB_POSITION, (position.coerceAtLeast(0.0) * 1000).toLong())
+                .putExtra(MusicPlaybackService.EXTRA_WEB_DURATION, (duration.coerceAtLeast(0.0) * 1000).toLong())
+            try {
+                if (!webPlaybackServiceStarted) {
+                    ContextCompat.startForegroundService(this@MainActivity, intent)
+                    webPlaybackServiceStarted = true
+                } else startService(intent)
+            } catch (_: Exception) { webPlaybackServiceStarted = false }
+        }
+
         @JavascriptInterface
         fun play(url: String, title: String, artist: String, chaptersJson: String) {
             val intent = Intent(this@MainActivity, MusicPlaybackService::class.java)
@@ -368,6 +400,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        if (activeActivity === this) activeActivity = null
         storageExecutor.shutdownNow()
         webView.destroy()
         super.onDestroy()
