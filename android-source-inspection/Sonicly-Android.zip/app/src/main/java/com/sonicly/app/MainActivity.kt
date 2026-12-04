@@ -21,6 +21,8 @@ import android.util.Base64
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
 import org.json.JSONObject
 import java.util.concurrent.Executors
@@ -320,6 +322,22 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         webView.onResume()
+        if (Build.VERSION.SDK_INT >= 26 && !NotificationManagerCompat.from(this).areNotificationsEnabled()) {
+            AlertDialog.Builder(this)
+                .setTitle("Enable Sonicly notifications")
+                .setMessage("Allow notifications so your music controls appear in the OPPO notification drawer while music is playing.")
+                .setPositiveButton("Open settings") { _, _ ->
+                    try {
+                        val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                            .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                        startActivity(intent)
+                    } catch (_: Exception) {
+                        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                    }
+                }
+                .setNegativeButton("Not now", null)
+                .show()
+        }
     }
 
     override fun onDestroy() {
