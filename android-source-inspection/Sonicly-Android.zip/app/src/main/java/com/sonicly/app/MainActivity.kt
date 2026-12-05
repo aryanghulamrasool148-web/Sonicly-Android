@@ -10,6 +10,7 @@ import android.provider.DocumentsContract
 import android.provider.Settings
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
+import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient.FileChooserParams
 import android.webkit.WebResourceRequest
@@ -34,6 +35,9 @@ class MainActivity : AppCompatActivity() {
     private val musicFolderRequestCode = 502
     private val storageExecutor = Executors.newSingleThreadExecutor()
     private var webPlaybackServiceStarted = false
+    private var pendingWebPermissionRequest: PermissionRequest? = null
+    private var pendingWebPermissionNames: Array<String> = emptyArray()
+    private val webPermissionRequestCode = 503
 
     companion object {
         @Volatile private var activeActivity: MainActivity? = null
@@ -81,6 +85,42 @@ class MainActivity : AppCompatActivity() {
         }
         webView.addJavascriptInterface(SoniclyBridge(), "SoniclyAndroid")
         webView.webChromeClient = object : WebChromeClient() {
+            override fun onPermissionRequest(request: PermissionRequest) {
+                runOnUiThread {
+                    val requested = request.resources
+                    val permissions = mutableListOf<String>()
+                    if (PermissionRequest.RESOURCE_AUDIO_CAPTURE in requested) {
+                        permissions += Manifest.permission.RECORD_AUDIO
+                    }
+                    if (PermissionRequest.RESOURCE_VIDEO_CAPTURE in requested) {
+                        permissions += Manifest.permission.CAMERA
+                    }
+                    if (permissions.isEmpty()) {
+                        request.deny()
+                        return@runOnUiThread
+                    }
+                    val missing = permissions.distinct().filter {
+                        ContextCompat.checkSelfPermission(this@MainActivity, it) != PackageManager.PERMISSION_GRANTED
+                    }
+                    if (missing.isEmpty()) {
+                        request.grant(requested)
+                    } else if (pendingWebPermissionRequest == null) {
+                        pendingWebPermissionRequest = request
+                        pendingWebPermissionNames = missing.toTypedArray()
+                        ActivityCompat.requestPermissions(this@MainActivity, pendingWebPermissionNames, webPermissionRequestCode)
+                    } else {
+                        request.deny()
+                    }
+                }
+            }
+
+            override fun onPermissionRequestCanceled(request: PermissionRequest) {
+                if (pendingWebPermissionRequest == request) {
+                    pendingWebPermissionRequest = null
+                    pendingWebPermissionNames = emptyArray()
+                }
+            }
+
             override fun onShowFileChooser(
                 webView: WebView,
                 filePathCallback: ValueCallback<Array<Uri>>,
@@ -331,6 +371,21 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == webPermissionRequestCode) {
+            val request = pendingWebPermissionRequest
+            val allGranted = pendingWebPermissionNames.all { permission ->
+                ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
+            }
+            pendingWebPermissionRequest = null
+            pendingWebPermissionNames = emptyArray()
+            if (request != null) {
+                if (allGranted) request.grant(request.resources) else request.deny()
+            }
+        }
+    }
+
     @Deprecated("Deprecated in Android API; retained for WebView file chooser compatibility")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
@@ -379,6 +434,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        activeActivity = this
         webView.onResume()
         if (Build.VERSION.SDK_INT >= 26 && !NotificationManagerCompat.from(this).areNotificationsEnabled()) {
             AlertDialog.Builder(this)
@@ -399,6 +455,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        pendingWebPermissionRequest?.deny()
+        pendingWebPermissionRequest = null
         if (activeActivity === this) activeActivity = null
         storageExecutor.shutdownNow()
         webView.destroy()
