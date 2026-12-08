@@ -17,3 +17,23 @@
 .wrapped-art{width:170px;height:170px;border-radius:50%;background:repeating-radial-gradient(circle,#101310 0 2px,#303b2a 3px 5px);display:grid;place-items:center;position:relative;flex:none;margin-right:3%;box-shadow:0 16px 40px #0008}.wrapped-art svg:first-child{position:absolute;top:16px;right:20px;color:var(--accent);width:25px}.wrapped-art svg:last-child{width:68px;height:68px;color:var(--accent)}
 .profile-photo-button{position:relative;border:0;cursor:pointer;overflow:hidden;padding:0;display:grid;place-items:center}.profile-photo-button>span{position:absolute;inset:auto 0 0;background:#000b;color:white;font-size:9px;display:flex;align-items:center;justify-content:center;gap:4px;padding:5px 2px;white-space:nowrap}
 @media(max-width:700px){.home-welcome{align-items:flex-start;flex-direction:column;gap:13px}.home-tabs{width:100%;padding-bottom:3px}.home-tabs button{padding:8px 13px}.quick-library{gap:8px}.quick-library button{padding:10px;gap:8px}.quick-library button>b{font-size:11px}.wrapped-banner{min-height:220px;padding:23px 18px}.wrapped-art{width:105px;height:105px;margin-right:-32px;opacity:.8}.wrapped-art svg:last-child{width:44px;height:44px}.wrapped-banner h1{font-size:34px}.wrapped-banner p:not(.eyebrow){max-width:190px}.top-profile{font-size:0;gap:0}.top-profile .online-dot{display:none}.top-avatar{margin:0;width:34px;height:34px}}
+
+/* Music discovery and username search */
+.discover-search{display:flex;align-items:center;gap:12px;max-width:760px;margin:18px 0 14px;padding:10px 12px 10px 16px;border:1px solid var(--line);border-radius:14px;background:#1a2019;color:var(--muted)}
+.discover-search>svg{flex:none;color:var(--accent)}
+.discover-search input{flex:1;min-width:0;border:0;outline:0;background:transparent;color:var(--cream);font:inherit;font-size:13px;padding:8px 0}
+.discover-search .primary{white-space:nowrap}
+.external-search-links{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0 24px}
+.external-search-links button{display:flex;align-items:center;gap:9px;border:1px solid var(--line);border-radius:11px;background:#202820;color:var(--cream);padding:11px 15px;font-size:12px}
+.external-search-links button:disabled{opacity:.35}
+.spotify-dot{width:10px;height:10px;border-radius:50%;background:#1ed760;box-shadow:0 0 0 4px #1ed76022}
+.music-note{font-size:10px;color:var(--muted);margin-top:18px;max-width:700px;line-height:1.6}
+.online-results{max-width:900px}
+.people-search{margin-top:12px}
+.people-results{max-width:760px;display:grid;gap:8px;margin:14px 0 20px}
+.people-results .friend-row{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:12px 14px;background:#1c221c;border:1px solid var(--line);border-radius:12px;color:var(--cream)}
+.people-results .friend-row>div:nth-child(2){flex:1;min-width:0}
+.people-results .friend-row b,.people-results .friend-row small{display:block}
+.people-results .friend-row small{font-size:10px;color:var(--muted);margin-top:3px}
+.add-person{background:var(--accent);color:#182014;border-radius:99px;padding:8px 13px;font-size:11px;font-weight:700;white-space:nowrap}
+@media(max-width:600px){.discover-search{gap:8px;padding:8px 10px}.discover-search input{font-size:12px}.discover-search .primary{font-size:10px;padding:10px}.external-search-links button{flex:1;justify-content:center;padding:10px 8px;font-size:10px}.people-results .friend-row{padding:10px}.add-person{padding:8px 10px}}
