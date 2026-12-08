@@ -37,3 +37,24 @@
 .people-results .friend-row small{font-size:10px;color:var(--muted);margin-top:3px}
 .add-person{background:var(--accent);color:#182014;border-radius:99px;padding:8px 13px;font-size:11px;font-weight:700;white-space:nowrap}
 @media(max-width:600px){.discover-search{gap:8px;padding:8px 10px}.discover-search input{font-size:12px}.discover-search .primary{font-size:10px;padding:10px}.external-search-links button{flex:1;justify-content:center;padding:10px 8px;font-size:10px}.people-results .friend-row{padding:10px}.add-person{padding:8px 10px}}
+
+/* Spotify-inspired now-playing strip and track options drawer */
+.player-bar{min-height:104px;grid-template-columns:minmax(180px,1fr) minmax(190px,1.25fr) minmax(80px,.55fr);background:#54231f;border:1px solid #71332d;border-radius:16px 16px 0 0;box-shadow:0 -10px 35px #0005;overflow:hidden;position:fixed}
+.cover-mini{width:58px;height:58px;border-radius:7px;background:linear-gradient(145deg,#a64f3c,#49231f);color:#ead4c8}
+.now-track{gap:14px}.now-track b{font-size:14px}.now-track small{font-size:12px;color:#d0aaa0}.player-like{background:transparent;color:#d8bcb2;padding:8px}.player-like.liked{color:#c8f169}
+.player-controls{gap:3px}.control-buttons{gap:18px}.control-buttons button{color:#f5e8e3}.control-buttons .play-round{background:#f5e8e3;color:#4c211d;width:38px;height:38px}.queue-add{width:38px;height:38px;border:1px solid #e6c8bd!important;border-radius:50%!important;display:grid;place-items:center}
+.player-progress{position:absolute;bottom:0;left:0;height:3px;background:#f2eee9;transition:width .15s linear}
+.track-menu-backdrop{position:fixed;inset:0;background:#0009;z-index:40;display:flex;align-items:flex-end;justify-content:center}
+.track-menu-sheet{width:min(720px,100%);max-height:88dvh;overflow:auto;background:#202020;color:#f4f4f4;border-radius:24px 24px 0 0;padding:12px 22px calc(22px + env(safe-area-inset-bottom));box-shadow:0 -18px 50px #0008}
+.sheet-handle{width:54px;height:5px;border-radius:9px;background:#777;margin:0 auto 20px}
+.sheet-track{display:flex;align-items:center;gap:14px;padding:0 0 18px;border-bottom:1px solid #414141;margin-bottom:8px}
+.sheet-cover{width:58px;height:58px;border-radius:6px;background:linear-gradient(145deg,#a64f3c,#49231f);display:grid;place-items:center;color:#f1d9ce;flex:none}
+.sheet-track>div:nth-child(2){flex:1;min-width:0}.sheet-track b,.sheet-track small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sheet-track b{font-size:15px;font-weight:600}.sheet-track small{font-size:12px;color:#aaa;margin-top:5px}.sheet-track>button{background:transparent;color:#aaa;padding:9px}
+.sheet-action{width:100%;min-height:57px;display:flex;align-items:center;gap:19px;text-align:left;background:transparent;color:#f1f1f1;padding:13px 4px;font-size:15px}
+.sheet-action svg{width:24px;height:24px;color:#bdbdbd;stroke-width:1.8;flex:none}
+.sheet-action:active{background:#333}.sheet-action.compact{min-height:46px;padding-left:36px;font-size:13px}
+.sheet-divider{height:1px;background:#414141;margin:6px 0 12px}.sheet-section-label{font-size:10px;letter-spacing:.13em;color:#aaa;padding:4px 4px 7px}
+.queue-current{display:grid;gap:5px;background:#252b23;border-radius:10px;padding:12px;margin:12px 0}.queue-current b{font-size:11px;color:var(--accent)}.queue-current span{font-size:13px}
+.queue-row{display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}.queue-row>span{flex:1;font-size:13px}.queue-row small{display:block;color:var(--muted);font-size:11px;margin-top:4px}.queue-row button{background:transparent;color:var(--muted)}
+@media(max-width:900px){.player-bar{grid-template-columns:minmax(140px,1fr) minmax(150px,1fr);gap:8px}.player-bar .volume{display:none}}
+@media(max-width:600px){.player-bar{left:8px;right:8px;bottom:70px;min-height:76px;grid-template-columns:minmax(0,1fr) auto;padding:8px 12px;border-radius:12px;gap:8px}.cover-mini{width:46px;height:46px}.now-track{gap:9px}.now-track b{font-size:11px}.now-track small{font-size:10px}.player-like{padding:5px}.player-controls{width:auto;gap:2px}.control-buttons{gap:10px}.control-buttons button:first-child{display:none}.control-buttons .play-round{width:34px;height:34px}.queue-add{width:32px;height:32px}.timeline{display:none}.player-progress{height:2px}.track-menu-sheet{padding-left:18px;padding-right:18px}.sheet-action{min-height:53px;font-size:14px}}
