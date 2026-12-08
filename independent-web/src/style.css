@@ -273,3 +273,26 @@
 :root[data-theme="light"] .chapter-row button{color:#465044}
 :root[data-theme="light"] .settings-hint{color:#687266}
 @media(max-width:600px){.color-palette{grid-template-columns:repeat(6,minmax(0,1fr));gap:9px}.theme-choice-row button{flex:1 1 100%}.app-shell{zoom:var(--ui-scale,1)}}
+
+/* Sonicly social chat improvements */
+.chat-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.chat-head-actions{display:flex;gap:7px}
+.chat-head-actions button,.chat-tools button{display:grid;place-items:center;width:36px;height:36px;border-radius:11px;background:var(--panel2);color:var(--cream)}
+.chat-head-actions svg,.chat-tools svg{width:17px;height:17px}
+.chat-tools{display:flex;align-items:center;gap:8px;padding:10px 12px 0;background:var(--panel)}
+.chat-tools button.recording{background:#7b2424;color:#fff;animation:chat-pulse 1s infinite}
+@keyframes chat-pulse{50%{opacity:.55}}
+.chat-media-image{display:block;max-width:min(260px,65vw);max-height:320px;object-fit:cover;border-radius:12px}
+.chat-media-video{display:block;width:min(280px,68vw);max-height:340px;border-radius:12px;background:#000}
+.voice-bubble{display:flex;align-items:center;gap:8px;min-width:220px}
+.voice-bubble audio{width:210px;max-width:100%;height:38px}
+.chat-emoji-picker{display:flex;flex-wrap:wrap;gap:4px;padding:10px;background:var(--panel);border-top:1px solid var(--line)}
+.chat-emoji-picker button{font-size:21px;background:var(--panel2);border-radius:8px;width:37px;height:37px}
+.recording-note,.chat-storage-note{display:block;padding:5px 12px;background:var(--panel);font-size:10px;color:var(--muted)}
+.ai-companion-row{border:1px solid color-mix(in srgb,var(--accent) 42%,var(--line));background:color-mix(in srgb,var(--accent) 8%,var(--panel))}
+.ai-companion-avatar{width:42px;height:42px;flex:none;border-radius:50%;display:grid;place-items:center;background:#202c25;color:#a6e6ad}
+.ai-companion-avatar svg{width:22px;height:22px}
+.ai-companion-row small{color:var(--muted)}
+.chat-compose{display:flex;gap:8px;align-items:center}
+.chat-compose input{min-width:0;flex:1}
+@media(max-width:700px){.chat-layout{grid-template-columns:1fr}.chat-people{display:flex;overflow-x:auto;gap:8px}.chat-people .friend-row{min-width:145px}.chat-panel{min-height:60vh}.chat-head-actions button{width:34px;height:34px}}
