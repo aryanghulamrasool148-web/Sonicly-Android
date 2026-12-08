@@ -322,3 +322,25 @@
 
 /* Built-in Sonicly AI companion */
 .ai-page-heading{display:grid;gap:8px}.ai-chat-panel{height:min(72vh,760px);min-height:420px;display:flex;flex-direction:column;border:1px solid var(--line);border-radius:20px;background:var(--panel);overflow:hidden}.ai-chat-top{display:flex;align-items:center;gap:12px;padding:14px 18px;border-bottom:1px solid var(--line)}.ai-chat-top>div:nth-child(2){display:grid;gap:3px;flex:1}.ai-chat-top small,.ai-chat-foot{font-size:11px;color:var(--muted)}.ai-chat-messages{flex:1;overflow:auto;padding:18px;display:flex;flex-direction:column;gap:12px}.ai-chat-welcome{margin:auto;max-width:440px;text-align:center;padding:22px 10px}.ai-welcome-icon{margin:auto;width:54px;height:54px;border-radius:18px;display:grid;place-items:center;background:var(--panel2);color:var(--accent)}.ai-chat-welcome h2{font:800 22px Manrope;margin:14px 0 7px}.ai-chat-welcome p{font-size:13px;color:var(--muted);line-height:1.6}.ai-suggestions{display:flex;justify-content:center;gap:8px;flex-wrap:wrap;margin-top:18px}.ai-suggestions button{border:1px solid var(--line);border-radius:999px;background:var(--panel2);color:var(--cream);padding:9px 12px;font-size:11px}.ai-bubble{max-width:min(82%,620px);padding:12px 14px;border-radius:16px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}.ai-bubble span{font-size:10px;font-weight:800;opacity:.65}.ai-bubble p{margin:5px 0 0;font-size:13px}.ai-theirs{align-self:flex-start;background:var(--panel2);border:1px solid var(--line)}.ai-mine{align-self:flex-end;background:color-mix(in srgb,var(--accent) 18%,var(--panel));border:1px solid color-mix(in srgb,var(--accent) 35%,var(--line))}.ai-thinking{opacity:.65}.ai-chat-compose{display:flex;align-items:flex-end;gap:10px;padding:12px;border-top:1px solid var(--line)}.ai-chat-compose textarea{flex:1;min-width:0;max-height:120px;resize:vertical;border:1px solid var(--line);border-radius:14px;background:var(--panel2);color:var(--cream);padding:12px;font:inherit;font-size:13px}.ai-chat-compose button{width:44px;height:44px;flex:none}.ai-chat-foot{padding:0 14px 12px;text-align:center}@media(max-width:700px){.ai-chat-panel{height:calc(100dvh - 245px);min-height:390px}.ai-chat-messages{padding:12px}.ai-bubble{max-width:92%}}
+
+
+/* Sonicly mini-player: neutral charcoal instead of maroon */
+.player-bar{
+  background:#151817 !important;
+  border:1px solid #303735 !important;
+  border-bottom:0 !important;
+  box-shadow:0 -10px 35px #0008 !important;
+}
+.cover-mini{
+  background:linear-gradient(145deg,#303735,#1b201f) !important;
+  color:#dce5dc !important;
+}
+.now-track small{color:#a4aea6 !important}
+.player-like{color:#aeb8b0 !important}
+.control-buttons button{color:#dce5dc !important}
+.control-buttons .play-round{
+  background:var(--accent) !important;
+  color:#182014 !important;
+}
+.queue-add{border-color:#59635d !important}
+.player-progress{background:var(--accent) !important}
