@@ -232,3 +232,44 @@
  .preset-grid button{font-size:9px;padding:8px 2px}
 }
 @media(max-height:760px){.full-player-art{width:min(72vw,390px);margin-top:18px;margin-bottom:22px}.full-player-controls{margin:16px 0}.full-player-controls .big-play{width:60px;height:60px}}
+
+/* Personal appearance controls: broad accent palette, true light/dark and UI scale */
+:root{--ui-scale:1}
+.app-shell{zoom:var(--ui-scale,1)}
+.full-player-backdrop{zoom:var(--ui-scale,1)}
+.color-palette{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:10px;margin:10px 0 2px;max-width:440px}
+.color-swatch{width:100%;aspect-ratio:1;border-radius:50%;background:var(--swatch);border:2px solid #ffffff35;position:relative;box-shadow:0 2px 8px #0002}
+.color-swatch.chosen:after{content:'✓';position:absolute;inset:0;display:grid;place-items:center;color:#151515;font-size:17px;font-weight:900;text-shadow:0 1px 2px #fff9}
+.palette-expand{padding:8px 0;font-size:11px}
+.appearance-settings{margin:22px 0;max-width:650px}
+.appearance-settings h2{font:800 18px Manrope;margin:0 0 7px}
+.setting-label{display:block;font-size:12px;font-weight:700;margin:18px 0 9px;color:var(--cream)}
+.theme-choice-row{display:flex;flex-wrap:wrap;gap:8px}
+.theme-choice-row button,.permission-action{padding:11px 13px;border-radius:11px;background:var(--panel2);border:1px solid var(--line);color:var(--cream);font-size:11px}
+.theme-choice-row button.selected{border-color:var(--accent);color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,var(--panel))}
+.permission-action{display:block;width:100%;text-align:left;margin:8px 0}
+.scale-slider{width:100%;max-width:440px;accent-color:var(--accent)}
+.scale-labels{display:flex;justify-content:space-between;max-width:440px;color:var(--muted);font-size:10px}
+:root[data-theme="light"]{color-scheme:light;--bg:#f5f6f3;--panel:#ffffff;--panel2:#ecefea;--line:#d9dfd7;--muted:#667064;--cream:#20251f}
+:root[data-theme="light"] body{background:var(--bg);color:var(--cream)}
+:root[data-theme="light"] .sidebar{background:#eef1eb}
+:root[data-theme="light"] .topbar{background:#f5f6f3ed}
+:root[data-theme="light"] .nav-item{color:#596257}
+:root[data-theme="light"] .nav-item.active,:root[data-theme="light"] .nav-item:hover{background:color-mix(in srgb,var(--accent) 22%,#fff);color:#26301e}
+:root[data-theme="light"] .searchbox,:root[data-theme="light"] .settings-card,:root[data-theme="light"] .auth-card,:root[data-theme="light"] .playlist-card,:root[data-theme="light"] .track-row,:root[data-theme="light"] .quick-library button,:root[data-theme="light"] .permission-action{background:#fff;color:#20251f;border-color:#d9dfd7}
+:root[data-theme="light"] .searchbox input,:root[data-theme="light"] .field input,:root[data-theme="light"] .auth-card input{color:#20251f;background:#fff}
+:root[data-theme="light"] .home-tabs button,:root[data-theme="light"] .quiet,:root[data-theme="light"] .text-button{color:#596257}
+:root[data-theme="light"] .wrapped-banner{background:linear-gradient(110deg,#e6efdc,#f1eadc 58%,#e6edf2);border-color:#d4dfce}
+:root[data-theme="light"] .wrapped-banner h1,:root[data-theme="light"] .wrapped-banner p:not(.eyebrow){color:#20251f}
+:root[data-theme="light"] .wrapped-banner .eyebrow{color:#536c36}
+:root[data-theme="light"] .app-shell{background:var(--bg)}
+:root[data-theme="light"] .auth-shell{background:radial-gradient(ellipse at 50% 10%,#e3ecd9 0,transparent 45%),#f5f6f3}
+:root[data-theme="light"] .auth-card{background:#fff}
+:root[data-theme="light"] .full-player-backdrop{color:#fff}
+:root[data-theme="light"] .player-settings-panel{background:#fff;color:#20251f;border-color:#d9dfd7}
+:root[data-theme="light"] .player-settings-panel section{border-color:#e2e6e0}
+:root[data-theme="light"] .player-settings-panel section>label:not(.toggle-line),:root[data-theme="light"] .toggle-line{color:#465044}
+:root[data-theme="light"] .preset-grid button,:root[data-theme="light"] .timer-box,:root[data-theme="light"] .chapter-row input,:root[data-theme="light"] .player-settings-panel select,:root[data-theme="light"] .timer-box select{background:#eef1eb;color:#20251f;border-color:#d9dfd7}
+:root[data-theme="light"] .chapter-row button{color:#465044}
+:root[data-theme="light"] .settings-hint{color:#687266}
+@media(max-width:600px){.color-palette{grid-template-columns:repeat(6,minmax(0,1fr));gap:9px}.theme-choice-row button{flex:1 1 100%}.app-shell{zoom:var(--ui-scale,1)}}
