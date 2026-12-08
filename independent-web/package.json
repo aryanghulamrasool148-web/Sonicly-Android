@@ -15,7 +15,8 @@
     "react-dom": "^18.3.1",
     "@capacitor/core": "^7.4.3",
     "@capacitor/local-notifications": "^7.0.2",
-    "@capacitor/app": "^7.0.2"
+    "@capacitor/app": "^7.0.2",
+    "@capgo/capacitor-media-session": "7.3.0"
   },
   "devDependencies": {
     "@types/react": "^18.3.18",
