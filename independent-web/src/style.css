@@ -553,3 +553,14 @@ html body .full-player .full-player-tools button{
  .playlist-detail-list-head>div{gap:12px}
  .playlist-detail-track-list .track-row{padding:7px 4px;gap:7px}
 }
+
+
+/* Reliable playlist photo picker and cover editing */
+.playlist-photo-input{position:fixed!important;left:-10000px!important;top:0!important;width:1px!important;height:1px!important;opacity:0!important;pointer-events:none!important}
+.playlist-detail-cover-wrap{display:flex;flex-direction:column;align-items:center;gap:10px;flex:none}
+.playlist-detail-cover-wrap .playlist-detail-cover{width:clamp(150px,24vw,230px)}
+.playlist-cover-change{display:inline-flex;align-items:center;justify-content:center;gap:7px;border:1px solid #71807177;border-radius:24px;background:#18201b;color:#edf3eb;padding:8px 13px;font-size:12px;font-weight:700;cursor:pointer}
+.playlist-cover-change:disabled{opacity:.6;cursor:wait}
+.playlist-photo-picker{cursor:pointer;touch-action:manipulation}
+.playlist-photo-picker:active,.playlist-cover-change:active{transform:scale(.98)}
+@media(max-width:600px){.playlist-detail-cover-wrap{width:100%}.playlist-detail-cover-wrap .playlist-detail-cover{width:min(58vw,210px)}}
