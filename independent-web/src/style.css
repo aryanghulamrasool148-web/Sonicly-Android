@@ -800,3 +800,5 @@ html body .full-player .full-player-tools button{
 .playlist-share-friend>button.shared{background:#263b2a;color:#b8e8be;border:1px solid #426447}
 .vinyl-art .vinyl-spinning{animation:sonicly-vinyl-clockwise 3.6s linear infinite;transform-origin:50% 50%}
 @media(max-width:600px){.playlist-share-panel{padding:12px;margin-top:12px}.playlist-share-friend{gap:8px}.playlist-share-friend>button{min-width:62px}}
+
+/* Keep the latest shared playlist build in the Android pipeline. */
