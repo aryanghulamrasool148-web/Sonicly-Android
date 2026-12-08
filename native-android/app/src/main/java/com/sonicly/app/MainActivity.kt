@@ -1,7 +1,6 @@
 package com.sonicly.app
 
 import android.Manifest
-import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.database.Cursor
@@ -65,8 +64,8 @@ class MainActivity : AppCompatActivity() {
         root.addView(brand)
         root.addView(heading)
         root.addView(status)
-        root.addView(refresh, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        root.addView(scroll, LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        root.addView(refresh, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(root)
     }
 
@@ -131,7 +130,7 @@ class MainActivity : AppCompatActivity() {
             row.addView(play)
             list.addView(row)
             val divider = android.view.View(this).apply { setBackgroundColor(0xFF292936.toInt()) }
-            list.addView(divider, LinearLayout.LayoutParams.MATCH_PARENT, 1)
+            list.addView(divider, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1))
         }
     }
 }
