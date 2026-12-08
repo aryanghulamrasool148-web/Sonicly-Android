@@ -725,3 +725,16 @@ html body .full-player .full-player-tools button{
  .content-ai-chat .assistant-compose{margin:5px auto 2px!important;}
  .content-ai-chat .ai-chat-foot{padding:0 8px 2px!important;}
 }
+
+/* Restore readable friend names and a stable scrollable chat list. */
+.whatsapp-layout .chat-people{min-width:0;min-height:0;display:flex;flex-direction:column;overflow-y:auto;overflow-x:hidden}
+.whatsapp-layout .chat-people .friend-row{display:flex!important;align-items:center;flex:0 0 auto;width:100%;min-width:0;gap:12px;text-align:left}
+.whatsapp-layout .chat-people .friend-row .avatar{flex:0 0 40px;width:40px;height:40px}
+.whatsapp-layout .chat-people .friend-row-copy{display:flex!important;flex:1 1 auto!important;flex-direction:column;align-items:flex-start;justify-content:center;gap:4px;min-width:0;overflow:hidden}
+.whatsapp-layout .chat-people .friend-row-copy b{display:block!important;width:100%;max-width:100%;color:var(--cream)!important;font-size:13px;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.whatsapp-layout .chat-people .friend-row-copy small{display:block!important;width:100%;color:var(--muted)!important;font-size:10px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:700px){
+ .whatsapp-layout .chat-people{display:flex!important;flex-direction:column;overflow-y:auto;overflow-x:hidden;max-height:100%;width:100%}
+ .whatsapp-layout .chat-people .friend-row{min-height:68px;flex-direction:row;justify-content:flex-start}
+ .whatsapp-layout.chat-open .chat-people{display:none!important}
+}
