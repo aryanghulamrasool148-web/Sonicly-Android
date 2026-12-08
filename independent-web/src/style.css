@@ -786,3 +786,5 @@ html body .full-player .full-player-tools button{
  .whatsapp-layout .chat-composer-area{flex:none}
  .friends-directory-list{max-height:calc(100dvh - 390px)}
 }
+
+/* Rebuild using corrected Android manifest and media session configuration. */
