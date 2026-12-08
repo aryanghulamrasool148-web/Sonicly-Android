@@ -1,0 +1,63 @@
+name: Build Sonicly Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - sonicly-native-rebuild
+    paths:
+      - 'independent-web/**'
+      - '.github/workflows/build-sonicly-native.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Sonicly independent source
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: independent-web/package-lock.json
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install frontend and Capacitor dependencies
+        working-directory: independent-web
+        run: npm install
+
+      - name: Build Sonicly frontend for bundled Android assets
+        working-directory: independent-web
+        env:
+          CAPACITOR_BUILD: 'true'
+        run: npm run build
+
+      - name: Generate native Android project
+        working-directory: independent-web
+        run: |
+          npx cap add android
+          npx cap sync android
+
+      - name: Build debug APK
+        working-directory: independent-web/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Upload Sonicly APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Sonicly-Android-APK
+          path: independent-web/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
