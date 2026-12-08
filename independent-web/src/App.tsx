@@ -179,7 +179,7 @@ export default function App(){
    unique.sort((x,y)=>{const sourceRank=(v:OnlineTrack)=>v.source==='audius'?2:v.source==='archive'?1:0;return sourceRank(y)-sourceRank(x)||y.score-x.score});
    setOnlineTracks(unique);
    const failed=[audius,mb,archive].filter(x=>x.status==='rejected').length;
-   if(!unique.length)setNotice('No playable match in Sonicly's connected catalogs yet. Try another spelling or search a different artist.');
+   if(!unique.length)setNotice("No playable match in Sonicly's connected catalogs yet. Try another spelling or search a different artist.");
    else if(failed)setNotice('Some catalogs did not respond. Showing '+unique.length+' available, de-duplicated results.');
    else setNotice('Found '+unique.length+' unique results. Playable tracks are marked by source.');
   }catch(e:any){setNotice(e.message||'Could not search music right now.')}
