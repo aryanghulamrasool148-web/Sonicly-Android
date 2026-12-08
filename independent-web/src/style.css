@@ -758,3 +758,31 @@ html body .full-player .full-player-tools button{
  .content-ai-chat .assistant-header{position:relative!important;z-index:85!important;}
  .content-ai-chat .assistant-menu-trigger{width:38px;height:38px;}
 }
+
+
+/* Playback vinyl and chat-safe layout pass */
+@keyframes sonicly-vinyl-clockwise{to{transform:rotate(360deg)}}
+.cover-mini .vinyl-spinning{animation:sonicly-vinyl-clockwise 3.6s linear infinite;transform-origin:50% 50%}
+.content-ai-chat{height:calc(100dvh - 60px);min-height:0;overflow:hidden;padding-top:12px;padding-bottom:calc(152px + env(safe-area-inset-bottom));display:flex;flex-direction:column}
+.content-ai-chat .assistant-workspace{flex:1;min-height:0;height:100%;overflow:hidden;display:flex;gap:14px}
+.content-ai-chat .assistant-history{min-height:0;overflow-y:auto}
+.content-ai-chat .assistant-screen{height:100%;min-height:0;flex:1;max-width:none;margin:0}
+.content-ai-chat .assistant-thread{min-height:0;overscroll-behavior:contain;overflow-y:auto}
+.content-ai-chat .assistant-compose{flex:none;margin-bottom:8px}
+.content-ai-chat .assistant-thread-inner{padding-bottom:24px}
+.chat-layout{min-height:0}
+.chat-panel{min-height:0}
+.chat-messages{flex:1;min-height:0;max-height:none;overscroll-behavior:contain;overflow-y:auto}
+.friends-directory-list{max-height:calc(100dvh - 360px);min-height:0;overflow-y:auto;overscroll-behavior:contain}
+@media(max-width:700px){
+ .content-ai-chat{height:calc(100dvh - 120px);padding:10px 10px calc(152px + env(safe-area-inset-bottom));}
+ .content-ai-chat .assistant-workspace{height:100%;min-height:0}
+ .content-ai-chat .assistant-screen{height:100%;min-height:0}
+ .content-ai-chat .assistant-thread{min-height:0}
+ .content-ai-chat .assistant-compose{width:calc(100% - 18px);margin-bottom:6px}
+ .whatsapp-layout{height:calc(100dvh - 300px);min-height:0;max-height:calc(100dvh - 270px)}
+ .whatsapp-layout .chat-panel{height:100%;min-height:0}
+ .whatsapp-layout .chat-messages{flex:1;min-height:0;max-height:none;overflow-y:auto}
+ .whatsapp-layout .chat-composer-area{flex:none}
+ .friends-directory-list{max-height:calc(100dvh - 390px)}
+}
