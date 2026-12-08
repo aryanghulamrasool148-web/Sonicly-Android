@@ -315,3 +315,5 @@
 .call-video-grid video+video{height:130px}
 .active-call-card{width:min(560px,100%)}
 .active-call-card>audio{width:100%}
+
+/* Sonicly chat and backend media release pass */
