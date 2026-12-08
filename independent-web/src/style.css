@@ -131,3 +131,16 @@
   .player-controls{width:108px}
   .control-buttons button:first-child{display:none}
 }
+
+/* Lyrics and translation discovery panel */
+.lyrics-icon{font-size:9px;font-weight:900;letter-spacing:-.5px;border:1px solid currentColor;border-radius:4px;padding:2px 3px;line-height:1.2}
+.lyrics-backdrop{z-index:55}
+.lyrics-modal{width:min(520px,calc(100vw - 24px));max-height:84dvh;overflow:auto}
+.lyrics-modal h2{font-size:clamp(21px,4vw,29px);line-height:1.15;margin:8px 0}
+.lyrics-intro{font-size:13px;line-height:1.6;color:var(--muted);margin:14px 0 18px}
+.lyrics-source-list{display:grid;gap:8px}
+.lyrics-source-list button{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;padding:13px 14px;text-align:left;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--text);font-size:13px}
+.lyrics-source-list button svg{width:15px;height:15px;color:var(--muted);flex:none}
+.lyrics-source-list button:active{transform:scale(.99);background:var(--surface-2)}
+.lyrics-modal .music-note{font-size:10px;line-height:1.5;margin-top:16px}
+@media(max-width:600px){.lyrics-modal{padding:18px 15px}.lyrics-intro{font-size:11px}.lyrics-source-list button{font-size:11px;padding:11px 12px}.lyrics-modal .music-note{font-size:9px}}
