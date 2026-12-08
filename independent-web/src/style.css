@@ -802,3 +802,9 @@ html body .full-player .full-player-tools button{
 @media(max-width:600px){.playlist-share-panel{padding:12px;margin-top:12px}.playlist-share-friend{gap:8px}.playlist-share-friend>button{min-width:62px}}
 
 /* Keep the latest shared playlist build in the Android pipeline. */
+
+
+/* Profile photos: shared avatar rendering in friend lists and conversations. */
+.avatar img{width:100%;height:100%;display:block;object-fit:cover;border-radius:inherit}
+.chat-bubble-avatar{width:25px;height:25px;display:block;float:left;object-fit:cover;border-radius:50%;margin:0 8px 5px 0;border:1px solid #ffffff22}
+.profile-photo-button img{width:100%;height:100%;object-fit:cover;border-radius:inherit}
