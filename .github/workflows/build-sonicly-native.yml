@@ -69,7 +69,21 @@ jobs:
           )
           if additions:
               xml = xml.replace("<application", additions + "    <application", 1)
-              manifest.write_text(xml)
+          import re
+          activity = re.search(r'(<activity\b[^>]*android:name="[^"]*MainActivity"[^>]*>)(.*?)(</activity>)', xml, re.S)
+          if not activity:
+              raise SystemExit("Capacitor MainActivity was not found in AndroidManifest.xml")
+          intent_filter = """
+                  <intent-filter>
+                      <action android:name="android.intent.action.VIEW" />
+                      <category android:name="android.intent.category.DEFAULT" />
+                      <category android:name="android.intent.category.BROWSABLE" />
+                      <data android:scheme="sonicly" android:host="auth" android:path="/callback" />
+                  </intent-filter>
+          """
+          if 'android:scheme="sonicly"' not in activity.group(2):
+              xml = xml[:activity.end(2)] + intent_filter + xml[activity.end(2):]
+          manifest.write_text(xml)
           PY
 
       - name: Build debug APK
