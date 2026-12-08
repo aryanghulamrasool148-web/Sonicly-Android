@@ -45,7 +45,7 @@ export default function App(){
  const [personQuery,setPersonQuery]=useState(''),[people,setPeople]=useState<Person[]>([]),[peopleBusy,setPeopleBusy]=useState(false);
  const [sharePanelOpen,setSharePanelOpen]=useState(false),[sharedFriendIds,setSharedFriendIds]=useState<string[]>([]),[sharingBusy,setSharingBusy]=useState<string|null>(null);
  const [pendingPlaylistInvites,setPendingPlaylistInvites]=useState<Playlist[]>([]);
- const [sharePanelOpen,setSharePanelOpen]=useState(false),[sharedFriendIds,setSharedFriendIds]=useState<string[]>([]),[sharingBusy,setSharingBusy]=useState<string|null>(null);
+
  const [songQuery,setSongQuery]=useState(''),[onlineTracks,setOnlineTracks]=useState<OnlineTrack[]>([]),[songBusy,setSongBusy]=useState(false),[visibleOnlineCount,setVisibleOnlineCount]=useState(20),[lyricTrack,setLyricTrack]=useState<{title:string;artist:string}|null>(null);
  const [youtubeInput,setYoutubeInput]=useState(''),[youtubeVideoId,setYoutubeVideoId]=useState(''),[youtubeError,setYoutubeError]=useState('');
  const [fullPlayer,setFullPlayer]=useState(false),[showPlayerSettings,setShowPlayerSettings]=useState(false),[loopSong,setLoopSong]=useState(false),[loopChapter,setLoopChapter]=useState<string|null>(null),[chapters,setChapters]=useState<Record<string,Chapter[]>>(()=>{try{return JSON.parse(localStorage.getItem('sonicly-chapters')||'{}')}catch{return {}}}),[timerMinutes,setTimerMinutes]=useState(30),[timerRemaining,setTimerRemaining]=useState(0),[timerArmed,setTimerArmed]=useState(false),[eqPreset,setEqPreset]=useState<EqPreset>('Flat'),[bassBoost,setBassBoost]=useState(false),[reverb,setReverb]=useState('Off'),[eqValues,setEqValues]=useState([0,0,0,0,0]);
