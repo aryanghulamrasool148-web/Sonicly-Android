@@ -681,3 +681,22 @@ html body .full-player .full-player-tools button{
  .content-ai-chat .assistant-history-top>button{min-height:29px}
  .content-ai-chat .assistant-header{height:46px;min-height:46px}
 }
+
+
+/* AI chat: reclaim the unused vertical space on phones */
+@media(max-width:700px){
+ .content-ai-chat{height:calc(100dvh - 206px);padding:8px 10px 6px;}
+ .content-ai-chat .assistant-workspace{height:100%;grid-template-rows:66px minmax(0,1fr);gap:6px;}
+ .content-ai-chat .assistant-history{padding:5px 8px;display:grid;grid-template-rows:auto auto minmax(0,1fr);gap:2px;}
+ .content-ai-chat .assistant-history-top>button{min-height:30px;padding:5px 8px;}
+ .content-ai-chat .assistant-history-label{margin:2px 5px;font-size:7px;line-height:1;}
+ .content-ai-chat .assistant-history-list{min-height:0;}
+ .content-ai-chat .assistant-screen{height:100%;min-height:0;}
+ .content-ai-chat .assistant-thread{flex:1;min-height:0;}
+ .content-ai-chat .assistant-compose{margin:5px auto 3px;}
+ .content-ai-chat .ai-chat-foot{padding:0 8px 4px;line-height:1.2;}
+}
+@media(max-height:650px) and (max-width:700px){
+ .content-ai-chat{height:calc(100dvh - 196px);}
+ .content-ai-chat .assistant-workspace{grid-template-rows:58px minmax(0,1fr);}
+}
