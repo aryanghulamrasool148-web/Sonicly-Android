@@ -42,7 +42,7 @@ export default function App(){
  }
  async function submitAuth(e:React.FormEvent){
   e.preventDefault();setBusy(true);setNotice('');
-  const result=mode==='signup'?await supabase.auth.signUp({email,password,options:{data:{full_name:displayName||email.split('@')[0]}}}):await supabase.auth.signInWithPassword({email,password});
+  const result=mode==='signup'?await supabase.auth.signUp({email,password,options:{data:{full_name:displayName||email.split('@')[0]},emailRedirectTo:new URL(import.meta.env.BASE_URL,window.location.origin).toString()}}):await supabase.auth.signInWithPassword({email,password});
   if(result.error)setNotice(result.error.message);else if(mode==='signup'&&!result.data.session)setNotice('Check your email to confirm your new Sonicly account.');setBusy(false);
  }
  async function addLocalFiles(files:FileList|null){
