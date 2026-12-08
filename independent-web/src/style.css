@@ -58,3 +58,76 @@
 .queue-row{display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}.queue-row>span{flex:1;font-size:13px}.queue-row small{display:block;color:var(--muted);font-size:11px;margin-top:4px}.queue-row button{background:transparent;color:var(--muted)}
 @media(max-width:900px){.player-bar{grid-template-columns:minmax(140px,1fr) minmax(150px,1fr);gap:8px}.player-bar .volume{display:none}}
 @media(max-width:600px){.player-bar{left:8px;right:8px;bottom:70px;min-height:76px;grid-template-columns:minmax(0,1fr) auto;padding:8px 12px;border-radius:12px;gap:8px}.cover-mini{width:46px;height:46px}.now-track{gap:9px}.now-track b{font-size:11px}.now-track small{font-size:10px}.player-like{padding:5px}.player-controls{width:auto;gap:2px}.control-buttons{gap:10px}.control-buttons button:first-child{display:none}.control-buttons .play-round{width:34px;height:34px}.queue-add{width:32px;height:32px}.timeline{display:none}.player-progress{height:2px}.track-menu-sheet{padding-left:18px;padding-right:18px}.sheet-action{min-height:53px;font-size:14px}}
+
+/* Compact small-screen layout and tappable playlist detail */
+.playlist-card.large{cursor:pointer}.playlist-open-label{display:block;margin-top:12px;color:var(--accent);font-size:11px;font-weight:700}
+.playlist-detail-hero{display:flex;align-items:center;gap:22px;margin-top:16px;padding:18px;background:linear-gradient(120deg,#293526,#1b211a);border:1px solid var(--line);border-radius:18px}
+.playlist-detail-hero .playlist-art{width:150px;max-width:38%;flex:none;aspect-ratio:1}
+.playlist-detail-hero h1{font-size:clamp(25px,4vw,38px);overflow-wrap:anywhere;margin:6px 0}
+.playlist-detail-hero .primary{margin-top:10px}
+.playlist-track-tools{display:flex;align-items:center;gap:16px;margin:24px 0 12px}.playlist-track-tools>b{margin-right:auto}
+.online-results .track-cover{overflow:hidden}.online-results .track-cover img{width:100%;height:100%;object-fit:cover;border-radius:inherit}
+.online-results .play-small:disabled{opacity:.25}
+@media(max-width:600px){
+  html{font-size:14px}
+  .content{padding:16px 12px 160px}
+  .page-heading{margin:4px 0 18px}
+  .page-heading h1{font-size:27px;line-height:1.12;letter-spacing:-.035em}
+  .page-heading p.muted{font-size:11px;line-height:1.45}
+  .eyebrow{font-size:9px;letter-spacing:.11em}
+  .primary,.quiet,.text-button{font-size:11px;padding:9px 12px}
+  .discover-search{margin:12px 0 10px;padding:6px 8px;gap:6px;border-radius:11px}
+  .discover-search input{font-size:11px;padding:7px 0}
+  .discover-search .primary{font-size:9px;padding:9px 8px}
+  .external-search-links{gap:6px;margin:8px 0 16px}
+  .external-search-links button{font-size:9px;padding:9px 7px}
+  .track-row{gap:6px;padding:8px 2px}
+  .track-index{width:18px;font-size:10px}
+  .track-cover{width:32px;height:32px;border-radius:6px}
+  .track-cover svg{width:15px;height:15px}
+  .track-info b{font-size:11px}
+  .track-info small{font-size:9px}
+  .icon-button,.play-small{padding:5px}
+  .icon-button svg,.play-small svg{width:15px;height:15px}
+  .playlist-grid{gap:8px}
+  .playlist-card{padding:8px;border-radius:12px}
+  .playlist-card b{font-size:11px;margin-top:8px}
+  .playlist-card small{font-size:9px}
+  .playlist-detail-hero{gap:12px;padding:12px;border-radius:13px}
+  .playlist-detail-hero .playlist-art{width:104px}
+  .playlist-detail-hero h1{font-size:23px}
+  .playlist-detail-hero .muted{font-size:10px}
+  .playlist-track-tools{gap:8px;margin:17px 0 8px;font-size:11px}
+  .home-welcome{margin-bottom:12px}
+  .quick-library{margin-bottom:12px}
+  .wrapped-banner{min-height:175px;padding:17px 14px;border-radius:14px}
+  .wrapped-banner h1{font-size:27px}
+  .wrapped-art{width:84px;height:84px}
+  .section-head{margin:22px 0 10px}
+  .section-head h2{font-size:17px}
+  .player-bar{bottom:62px;min-height:66px;padding:6px 9px}
+  .cover-mini{width:36px;height:36px}
+  .now-track b{font-size:10px}
+  .now-track small{font-size:9px}
+  .control-buttons{gap:8px}
+  .control-buttons .play-round{width:30px;height:30px}
+  .queue-add{width:29px;height:29px}
+  .sidebar{height:60px}
+  .nav-item{padding:6px 2px}
+  .nav-item svg{width:19px;height:19px}
+  .toast{bottom:137px;left:10px;right:10px;max-width:none;font-size:11px}
+  .modal{padding:20px;border-radius:16px}
+  .settings-card{padding:14px}
+}
+@media(max-width:380px){
+  .mobile-brand{font-size:10px}
+  .searchbox{width:48vw}
+  .content{padding-left:10px;padding-right:10px}
+  .home-tabs{gap:5px}
+  .home-tabs button{padding:7px 10px;font-size:10px}
+  .quick-library button>b{font-size:10px}
+  .playlist-detail-hero .playlist-art{width:88px}
+  .playlist-detail-hero h1{font-size:20px}
+  .player-controls{width:108px}
+  .control-buttons button:first-child{display:none}
+}
