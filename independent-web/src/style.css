@@ -738,3 +738,23 @@ html body .full-player .full-player-tools button{
  .whatsapp-layout .chat-people .friend-row{min-height:68px;flex-direction:row;justify-content:flex-start}
  .whatsapp-layout.chat-open .chat-people{display:none!important}
 }
+
+
+/* ChatGPT-style Sonicly AI overflow menu and accessible chat history drawer. */
+.assistant-menu-wrap{position:relative;flex:none}
+.assistant-menu-trigger{width:40px;height:40px;display:grid;place-items:center;border-radius:50%;padding:0!important}
+.assistant-menu-popover{position:absolute;z-index:90;top:calc(100% + 8px);right:0;width:230px;padding:7px;background:var(--panel);border:1px solid var(--line);border-radius:13px;box-shadow:0 14px 38px #0008;display:grid;gap:3px}
+.assistant-menu-popover button{display:flex;align-items:center;gap:10px;width:100%;min-height:42px;padding:9px 11px;text-align:left;border-radius:9px;background:transparent;color:var(--cream);font-size:12px}
+.assistant-menu-popover button:hover{background:var(--panel2)}
+@media(max-width:700px){
+ .content-ai-chat .assistant-workspace{display:block!important;position:relative!important;}
+ .content-ai-chat .assistant-history{display:none!important;}
+ .content-ai-chat .assistant-history.history-open{display:flex!important;position:absolute!important;z-index:80!important;top:5px!important;right:5px!important;bottom:5px!important;left:5px!important;width:auto!important;height:auto!important;max-height:none!important;min-height:0!important;padding:12px!important;background:var(--panel)!important;border:1px solid var(--line)!important;border-radius:14px!important;box-shadow:0 12px 40px #0009!important;}
+ .content-ai-chat .assistant-history.history-open .assistant-history-top{grid-template-columns:1fr!important;}
+ .content-ai-chat .assistant-history.history-open .assistant-history-list{display:grid!important;overflow-y:auto!important;overflow-x:hidden!important;}
+ .content-ai-chat .assistant-history.history-open .assistant-history-item{min-width:0!important;max-width:none!important;min-height:42px!important;}
+ .content-ai-chat .assistant-history.history-open .assistant-history-open span{font-size:12px!important;}
+ .content-ai-chat .assistant-history.history-open .assistant-history-note{display:block!important;}
+ .content-ai-chat .assistant-header{position:relative!important;z-index:85!important;}
+ .content-ai-chat .assistant-menu-trigger{width:38px;height:38px;}
+}
