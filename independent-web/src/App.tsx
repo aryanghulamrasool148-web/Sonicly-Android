@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from './lib/supabase';
 import type { Session } from '@supabase/supabase-js';
-import { AudioLines, Home, Library, ListMusic, Users, MessageCircle, Settings, Search, Plus, Play, Pause, SkipBack, SkipForward, Music2, LogOut, Upload, UserPlus, Send, X, Disc3, Heart, MoreHorizontal, Volume2, Camera, ChevronRight, Sparkles, UserSearch, ExternalLink, Repeat, Timer, SlidersHorizontal, Trash2, BookmarkPlus, ChevronDown, Image as ImageIcon, Video, Mic, Smile, Phone, Bot, Paperclip, PhoneCall } from 'lucide-react';
+import { AudioLines, Home, Library, ListMusic, Users, MessageCircle, Settings, Search, Plus, Play, Pause, SkipBack, SkipForward, Music2, LogOut, Upload, UserPlus, Send, X, Disc3, Heart, MoreHorizontal, Volume2, Camera, ChevronRight, Sparkles, UserSearch, ExternalLink, Repeat, Timer, SlidersHorizontal, Trash2, BookmarkPlus, ChevronDown, Image as ImageIcon, Video, Mic, Smile, Phone, Bot, Paperclip, PhoneCall, Bell } from 'lucide-react';
 
 type Track = { id:string; title:string; artist:string; url:string; duration:number; source?:'local'|'audius'|'archive'|'backend' };
 type Playlist = { id:string; name:string; track_ids:any[]; artists:string[]; cover_path?:string|null };
