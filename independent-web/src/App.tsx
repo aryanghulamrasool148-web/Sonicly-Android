@@ -30,11 +30,11 @@ export default function App(){
   const [p,pl,fr]=await Promise.all([
    supabase.from('sonicly_profiles').select('user_id,display_name,username,avatar_path,created_at,updated_at').eq('user_id',user.id).maybeSingle(),
    supabase.from('sonicly_playlists').select('*').order('created_at',{ascending:false}),
-   supabase.from('sonicly_friendships').select('user_id,friend_id').eq('user_id',user.id).eq('status','accepted').eq('blocked',false)
+   supabase.from('sonicly_friendships').select('user_id,friend_id').eq('status','accepted').eq('blocked',false).or('user_id.eq.'+user.id+',friend_id.eq.'+user.id)
   ]);
   let accountProfile=p.data;\n  if(!accountProfile){const base=(user.email?.split('@')[0]||'listener').toLowerCase().replace(/[^a-z0-9]/g,'').slice(0,18)||'listener';const {data:created,error:createError}=await supabase.from('sonicly_profiles').upsert({user_id:user.id,display_name:base,username:base+'_'+user.id.replace(/-/g,'').slice(0,5)},{onConflict:'user_id'}).select('user_id,display_name,username,avatar_path,created_at,updated_at').single();if(createError)setNotice('Profile setup: '+createError.message);else accountProfile=created;}\n  if(accountProfile){setProfile(accountProfile);if(accountProfile.avatar_path){const {data:photo}=await supabase.storage.from('sonicly-avatars').createSignedUrl(accountProfile.avatar_path,3600);setAvatarUrl(photo?.signedUrl||'')}else setAvatarUrl('')}
   if(pl.data)setPlaylists(pl.data as Playlist[]);
-  if(fr.data?.length){const ids=fr.data.map(x=>x.friend_id);const {data}=await supabase.from('sonicly_profiles').select('user_id,display_name,username,avatar_path').in('user_id',ids);setFriends(fr.data.map(x=>({...x,profile:data?.find(d=>d.user_id===x.friend_id)})) as Friend[])}else setFriends([]);
+  if(fr.data?.length){const ids=fr.data.map(x=>x.user_id===user.id?x.friend_id:x.user_id);const {data}=await supabase.from('sonicly_profiles').select('user_id,display_name,username,avatar_path').in('user_id',ids);setFriends(fr.data.map(x=>{const friendId=x.user_id===user.id?x.friend_id:x.user_id;return {user_id:user.id,friend_id:friendId,profile:data?.find(d=>d.user_id===friendId)}}) as Friend[])}else setFriends([]);
  }
  async function loadMessages(friendId:string){
   if(!user)return;const {data,error}=await supabase.from('sonicly_messages').select('*').or('and(from_user_id.eq.'+user.id+',to_user_id.eq.'+friendId+'),and(from_user_id.eq.'+friendId+',to_user_id.eq.'+user.id+')').order('created_at');
