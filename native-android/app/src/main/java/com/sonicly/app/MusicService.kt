@@ -26,6 +26,7 @@ class MusicService : Service() {
             p.addListener(object : Player.Listener {
                 override fun onIsPlayingChanged(isPlaying: Boolean) { updateNotification() }
                 override fun onPlaybackStateChanged(playbackState: Int) { updateNotification() }
+                override fun onAudioSessionIdChanged(audioSessionId: Int) { broadcastAudioSession(audioSessionId) }
             })
         }
     }
@@ -41,6 +42,7 @@ class MusicService : Service() {
                     player?.setMediaItem(MediaItem.fromUri(Uri.parse(uri)))
                     player?.prepare()
                     player?.play()
+                    player?.audioSessionId?.let { broadcastAudioSession(it) }
                 }
             }
             ACTION_PAUSE -> player?.pause()
@@ -49,6 +51,10 @@ class MusicService : Service() {
         }
         updateNotification()
         return START_STICKY
+    }
+
+    private fun broadcastAudioSession(sessionId: Int) {
+        if (sessionId > 0) sendBroadcast(Intent(ACTION_AUDIO_SESSION).setPackage(packageName).putExtra(EXTRA_AUDIO_SESSION, sessionId))
     }
 
     private fun createChannel() {
@@ -79,8 +85,7 @@ class MusicService : Service() {
     }
 
     private fun updateNotification() {
-        val manager = getSystemService(NotificationManager::class.java)
-        manager.notify(NOTIFICATION_ID, notification())
+        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification())
     }
 
     override fun onDestroy() { player?.release(); player = null; super.onDestroy() }
@@ -91,6 +96,8 @@ class MusicService : Service() {
         const val ACTION_PAUSE = "com.sonicly.app.PAUSE"
         const val ACTION_RESUME = "com.sonicly.app.RESUME"
         const val ACTION_STOP = "com.sonicly.app.STOP"
+        const val ACTION_AUDIO_SESSION = "com.sonicly.app.AUDIO_SESSION"
+        const val EXTRA_AUDIO_SESSION = "audio_session_id"
         const val EXTRA_URI = "track_uri"
         const val EXTRA_TITLE = "track_title"
         const val EXTRA_ARTIST = "track_artist"
