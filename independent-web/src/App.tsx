@@ -135,8 +135,8 @@ export default function App(){
  async function saveProfile(){if(!user)return;const username=String(profile?.username||'').trim().toLowerCase().replace(/^@/,'');if(!/^[a-z0-9_]{3,20}$/.test(username)){setNotice('Username must be 3–20 characters: letters, numbers or underscore.');return}setBusy(true);const {error}=await supabase.from('sonicly_profiles').upsert({user_id:user.id,display_name:String(profile?.display_name||'Sonicly listener').trim(),username,updated_at:new Date().toISOString()},{onConflict:'user_id'});setNotice(error?(error.code==='23505'?'That username is already taken.':error.message):'Profile saved.');setBusy(false)}
  async function searchPeople(){const term=personQuery.trim().replace(/^@/,'');if(term.length<2){setNotice('Enter at least 2 characters to search usernames.');return}setPeopleBusy(true);const {data,error}=await supabase.from('sonicly_profiles').select('user_id,display_name,username,avatar_path').ilike('username','%'+term+'%').neq('user_id',user.id).limit(20);if(error)setNotice('People search failed: '+error.message);else setPeople(data||[]);setPeopleBusy(false)}
  async function addPerson(person:Person){const {error}=await supabase.from('sonicly_friendships').insert({user_id:user.id,friend_id:person.user_id,status:'accepted'});if(error){setNotice(error.code==='23505'?'You are already connected or have already sent a request.':error.message);return}setNotice('Added @'+(person.username||person.display_name)+' to your friends.');await loadAccount()}
- async function searchSongs(){
-  const term=songQuery.trim().replace(/\s+/g,' ');
+ async function searchSongs(searchTerm=songQuery){
+  const term=searchTerm.trim().replace(/\s+/g,' ');
   if(term.length<2){setNotice('Type at least 2 characters to search songs.');return}
   setSongBusy(true);setOnlineTracks([]);setVisibleOnlineCount(20);
   try{
