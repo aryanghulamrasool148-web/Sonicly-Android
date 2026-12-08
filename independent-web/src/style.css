@@ -296,3 +296,22 @@
 .chat-compose{display:flex;gap:8px;align-items:center}
 .chat-compose input{min-width:0;flex:1}
 @media(max-width:700px){.chat-layout{grid-template-columns:1fr}.chat-people{display:flex;overflow-x:auto;gap:8px}.chat-people .friend-row{min-width:145px}.chat-panel{min-height:60vh}.chat-head-actions button{width:34px;height:34px}}
+
+/* Call screens and alert settings */
+.chat-alert-button{display:inline-flex;align-items:center;gap:7px;margin:4px 0 14px;padding:9px 12px;border-radius:10px;background:var(--panel2);color:var(--cream);font-size:11px;border:1px solid var(--line)}
+.call-overlay{position:fixed;inset:0;z-index:120;background:#090b0aee;display:grid;place-items:center;padding:18px;overflow:auto}
+.call-card{width:min(440px,100%);border:1px solid #ffffff24;border-radius:25px;background:linear-gradient(155deg,#27352a,#151916 70%);color:#f6f6f0;padding:28px 22px;text-align:center;box-shadow:0 25px 90px #0009}
+.call-avatar{width:104px;height:104px;border-radius:50%;display:grid;place-items:center;margin:20px auto;background:#394b37;color:#d5f5a0}
+.call-avatar svg{width:40px;height:40px}
+.call-card h2{font:800 24px Manrope;margin:8px 0}
+.call-card p:not(.eyebrow){font-size:13px;color:#b8c2b6}
+.call-topline{display:flex;justify-content:space-between;gap:10px;font-size:11px;color:#c4d4bf}
+.call-actions{display:flex;justify-content:center;flex-wrap:wrap;gap:10px;margin-top:24px}
+.call-actions button{padding:12px 18px;border-radius:999px;background:#3a443a;color:#fff;font-size:12px}
+.call-actions .call-answer{background:#319b58;min-width:110px}
+.call-actions .call-decline{background:#c84444;min-width:110px}
+.call-video-grid{display:grid;grid-template-columns:1fr 95px;gap:8px;margin-top:18px}
+.call-video-grid video{width:100%;height:230px;object-fit:cover;background:#080808;border-radius:13px}
+.call-video-grid video+video{height:130px}
+.active-call-card{width:min(560px,100%)}
+.active-call-card>audio{width:100%}
