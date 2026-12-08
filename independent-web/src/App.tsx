@@ -185,7 +185,6 @@ export default function App(){
   }catch(e:any){setNotice(e.message||'Could not search music right now.')}
   finally{setSongBusy(false)}
  }
- function spotifySearchUrl(term:string){return 'https://open.spotify.com/search/'+encodeURIComponent(term)}
  function youtubeSearchUrl(term:string){return 'https://music.youtube.com/search?q='+encodeURIComponent(term)}
  function lyricSearchUrl(title:string,artist:string,provider:string){const q=encodeURIComponent('"'+title+'" "'+artist+'" lyrics');const searches:Record<string,string>={web:'https://www.google.com/search?q='+q,genius:'https://genius.com/search?q='+encodeURIComponent(title+' '+artist),musixmatch:'https://www.musixmatch.com/search/'+encodeURIComponent(title+' '+artist),translation:'https://www.google.com/search?q='+encodeURIComponent(title+' '+artist+' lyrics translation'),youtube:'https://www.youtube.com/results?search_query='+encodeURIComponent(title+' '+artist+' lyrics translation'),comments:'https://www.youtube.com/results?search_query='+encodeURIComponent(title+' '+artist+' official audio')};return searches[provider]||searches.web}
  function openLyricSource(provider:string){if(!lyricTrack)return;window.open(lyricSearchUrl(lyricTrack.title,lyricTrack.artist,provider),'_blank','noopener,noreferrer')}
