@@ -624,3 +624,60 @@ html body .full-player .full-player-tools button{
 .assistant-screen .assistant-back{display:none}
 @media(max-width:850px){.assistant-workspace{grid-template-columns:190px minmax(0,1fr);gap:8px}.assistant-history{padding:8px}.assistant-workspace .assistant-screen{min-height:480px}}
 @media(max-width:700px){.assistant-workspace{grid-template-columns:1fr;gap:8px}.assistant-history{height:auto;min-height:0;max-height:145px;padding:8px}.assistant-history-top{grid-template-columns:1fr 1fr}.assistant-history-label{margin:8px 6px 4px}.assistant-history-list{display:flex;overflow-x:auto;gap:6px}.assistant-history-item{min-width:150px;max-width:190px;flex:none;background:var(--panel2)}.assistant-history-open{padding:6px}.assistant-history-open span{font-size:10px}.assistant-history-delete{width:26px}.assistant-history-note{display:none}.assistant-workspace .assistant-screen{height:calc(100dvh - 390px);min-height:390px}.assistant-screen .assistant-back{display:inline-flex}.assistant-preferences{max-height:48%}.assistant-preferences-foot{align-items:flex-start;flex-direction:column}.assistant-preferences-foot .primary{align-self:flex-end}}
+
+/* Final layout correction: let AI chat use the space above the player */
+.content-ai-chat{height:calc(100dvh - 180px);min-height:0;padding-top:24px;padding-bottom:12px;overflow:hidden}
+.content-ai-chat .assistant-workspace{height:100%;min-height:0;max-width:1280px;grid-template-columns:260px minmax(0,1fr);gap:16px}
+.content-ai-chat .assistant-history{height:100%;min-height:0}
+.content-ai-chat .assistant-screen{height:100%;min-height:0}
+.content-ai-chat .assistant-thread{min-height:0;overscroll-behavior:contain}
+.content-ai-chat .assistant-thread-inner{min-height:100%;padding-top:clamp(22px,4vh,48px);padding-bottom:28px}
+.content-ai-chat .assistant-compose{flex:none}
+.content-ai-chat .assistant-preferences{flex:none;max-height:48%;overflow-y:auto}
+.friends-directory{max-width:820px;margin:22px 0 12px;padding:18px;background:var(--panel);border:1px solid var(--line);border-radius:16px}
+.friends-directory-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}
+.friends-directory-heading>div{display:grid;gap:4px}.friends-directory-heading b{font:700 15px Manrope}.friends-directory-heading small{font-size:10px;color:var(--muted)}
+.friends-directory-heading .chat-alert-button{padding:8px 12px;font-size:10px}
+.friends-directory-list{display:grid;gap:7px}
+.directory-friend-row{width:100%;min-width:0;display:flex;align-items:center;gap:12px;padding:12px;border:1px solid transparent;border-radius:12px;background:#202620;color:var(--cream);text-align:left;transition:background .16s,border-color .16s}
+.directory-friend-row:hover{background:#293326;border-color:#46533d}
+.directory-friend-copy{min-width:0;flex:1;display:grid;gap:4px}.directory-friend-copy b{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.directory-friend-copy small{font-size:10px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.directory-chat-icon{width:34px;height:34px;flex:none;border-radius:50%;display:grid;place-items:center;background:#303d2a;color:var(--accent)}
+.ai-companion-row{max-width:820px;margin-top:18px;padding:15px;border:1px solid #40503a;border-radius:14px;background:#20271e}
+.ai-companion-row>div:nth-child(2){min-width:0;flex:1}.ai-companion-row b{font-size:13px}.ai-companion-row small{font-size:10px}
+@media(max-width:700px){
+ .content-ai-chat{height:calc(100dvh - 212px);padding:12px 12px 8px;overflow:hidden}
+ .content-ai-chat .assistant-workspace{height:100%;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(86px,104px) minmax(0,1fr);gap:8px}
+ .content-ai-chat .assistant-history{height:100%;max-height:none;min-height:0;padding:7px 8px}
+ .content-ai-chat .assistant-history-top{grid-template-columns:1fr 1fr;gap:7px}
+ .content-ai-chat .assistant-history-top>button{min-height:34px;padding:7px;font-size:10px}
+ .content-ai-chat .assistant-history-label{margin:6px 5px 3px;font-size:8px}
+ .content-ai-chat .assistant-history-list{display:flex;min-height:0;overflow-x:auto;overflow-y:hidden;gap:5px}
+ .content-ai-chat .assistant-history-item{min-width:130px;max-width:180px;min-height:30px;flex:none;padding:1px}
+ .content-ai-chat .assistant-history-open{padding:5px;gap:6px}
+ .content-ai-chat .assistant-history-open span{font-size:9px}
+ .content-ai-chat .assistant-history-delete{width:25px;height:25px}
+ .content-ai-chat .assistant-history-note{display:none}
+ .content-ai-chat .assistant-screen{height:100%;min-height:0;border-radius:12px}
+ .content-ai-chat .assistant-header{height:52px;min-height:52px;padding:0 8px}
+ .content-ai-chat .assistant-header .quiet{padding:7px;font-size:9px}
+ .content-ai-chat .assistant-title{gap:7px}
+ .content-ai-chat .assistant-title b{font-size:11px}
+ .content-ai-chat .assistant-title small{font-size:9px}
+ .content-ai-chat .assistant-thread-inner{padding:16px 11px 22px;gap:16px}
+ .content-ai-chat .assistant-compose{width:calc(100% - 14px);margin:7px auto 5px;padding:6px 7px 6px 12px}
+ .content-ai-chat .assistant-compose textarea{font-size:13px;max-height:100px}
+ .content-ai-chat .assistant-compose button{width:36px;height:36px}
+ .content-ai-chat .ai-chat-foot{padding-bottom:5px;font-size:8px}
+ .content-ai-chat .assistant-preferences{max-height:52%;padding:10px 12px}
+ .friends-directory{margin:16px 0 10px;padding:12px}
+ .directory-friend-row{padding:10px;gap:9px}
+ .directory-friend-copy b{font-size:12px}
+ .ai-companion-row{margin-top:12px}
+}
+@media(max-height:650px) and (max-width:700px){
+ .content-ai-chat{height:calc(100dvh - 196px)}
+ .content-ai-chat .assistant-workspace{grid-template-rows:82px minmax(0,1fr)}
+ .content-ai-chat .assistant-history-top>button{min-height:29px}
+ .content-ai-chat .assistant-header{height:46px;min-height:46px}
+}
