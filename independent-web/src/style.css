@@ -700,3 +700,28 @@ html body .full-player .full-player-tools button{
  .content-ai-chat{height:calc(100dvh - 196px);}
  .content-ai-chat .assistant-workspace{grid-template-rows:58px minmax(0,1fr);}
 }
+
+
+/* Keep Sonicly AI chat flush with the top of the music player on phones. */
+@media(max-width:600px){
+ .content-ai-chat{
+  height:calc(100dvh - 212px)!important;
+  min-height:0!important;
+  padding:8px 10px 0!important;
+  margin:0 auto!important;
+  overflow:hidden!important;
+ }
+ .content-ai-chat .assistant-workspace{
+  height:100%!important;
+  min-height:0!important;
+  grid-template-rows:60px minmax(0,1fr)!important;
+  gap:6px!important;
+ }
+ .content-ai-chat .assistant-screen{
+  height:100%!important;
+  min-height:0!important;
+ }
+ .content-ai-chat .assistant-thread{min-height:0!important;}
+ .content-ai-chat .assistant-compose{margin:5px auto 2px!important;}
+ .content-ai-chat .ai-chat-foot{padding:0 8px 2px!important;}
+}
