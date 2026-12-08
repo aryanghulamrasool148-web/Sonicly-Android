@@ -13,7 +13,7 @@ export default function App(){
  const [session,setSession]=useState<Session|null>(null),[authReady,setAuthReady]=useState(false);
  const [mode,setMode]=useState<'signin'|'signup'>('signin'),[email,setEmail]=useState(''),[password,setPassword]=useState(''),[displayName,setDisplayName]=useState('');
  const [page,setPage]=useState('home'),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false);
- const [profile,setProfile]=useState<any>(null),[tracks,setTracks]=useState<Track[]>([]),[playlists,setPlaylists]=useState<Playlist[]>([]);
+ const [profile,setProfile]=useState<any>(null),[avatarUrl,setAvatarUrl]=useState(''),[tracks,setTracks]=useState<Track[]>([]),[playlists,setPlaylists]=useState<Playlist[]>([]);
  const [current,setCurrent]=useState<Track|null>(null),[playing,setPlaying]=useState(false),[time,setTime]=useState(0),[duration,setDuration]=useState(0);
  const [friends,setFriends]=useState<Friend[]>([]),[selectedFriend,setSelectedFriend]=useState<Friend|null>(null),[messages,setMessages]=useState<Message[]>([]),[draft,setDraft]=useState('');
  const [playlistName,setPlaylistName]=useState(''),[showCreate,setShowCreate]=useState(false),[query,setQuery]=useState('');
@@ -40,10 +40,10 @@ export default function App(){
   if(!user)return;const {data,error}=await supabase.from('sonicly_messages').select('*').or('and(from_user_id.eq.'+user.id+',to_user_id.eq.'+friendId+'),and(from_user_id.eq.'+friendId+',to_user_id.eq.'+user.id+')').order('created_at');
   if(error)setNotice(error.message);else setMessages((data||[]) as Message[]);
  }
- async function resendConfirmation(){if(!email.trim()){setNotice('Enter your email address first.');return}setBusy(true);setNotice('');const {error}=await supabase.auth.resend({type:'signup',email:email.trim(),options:{emailRedirectTo:new URL(import.meta.env.BASE_URL,window.location.origin).toString()}});setNotice(error?error.message:'Confirmation email requested. Check Inbox, Spam, and All Mail.');setBusy(false)}
+ async function resendConfirmation(){if(!email.trim()){setNotice('Enter your email address first.');return}setBusy(true);setNotice('');const {error}=await supabase.auth.resend({type:'signup',email:email.trim(),options:{emailRedirectTo:new URL('/Sonicly-Android/',window.location.origin).toString()}});setNotice(error?error.message:'Confirmation email requested. Check Inbox, Spam, and All Mail.');setBusy(false)}
  async function submitAuth(e:React.FormEvent){
   e.preventDefault();setBusy(true);setNotice('');
-  const result=mode==='signup'?await supabase.auth.signUp({email,password,options:{data:{full_name:displayName||email.split('@')[0]},emailRedirectTo:new URL(import.meta.env.BASE_URL,window.location.origin).toString()}}):await supabase.auth.signInWithPassword({email,password});
+  const result=mode==='signup'?await supabase.auth.signUp({email,password,options:{data:{full_name:displayName||email.split('@')[0]},emailRedirectTo:new URL('/Sonicly-Android/',window.location.origin).toString()}}):await supabase.auth.signInWithPassword({email,password});
   if(result.error)setNotice(result.error.message);else if(mode==='signup'&&!result.data.session)setNotice('Check your email to confirm your new Sonicly account.');setBusy(false);
  }
  async function addLocalFiles(files:FileList|null){
