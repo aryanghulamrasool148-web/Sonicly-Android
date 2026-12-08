@@ -44,6 +44,7 @@ export default function App(){
  const [menuTrack,setMenuTrack]=useState<Track|null>(null),[queue,setQueue]=useState<Track[]>([]),[likedIds,setLikedIds]=useState<string[]>([]),[showQueue,setShowQueue]=useState(false),[selectedPlaylist,setSelectedPlaylist]=useState<Playlist|null>(null);
  const [personQuery,setPersonQuery]=useState(''),[people,setPeople]=useState<Person[]>([]),[peopleBusy,setPeopleBusy]=useState(false);
  const [sharePanelOpen,setSharePanelOpen]=useState(false),[sharedFriendIds,setSharedFriendIds]=useState<string[]>([]),[sharingBusy,setSharingBusy]=useState<string|null>(null);
+ const [pendingPlaylistInvites,setPendingPlaylistInvites]=useState<Playlist[]>([]);
  const [sharePanelOpen,setSharePanelOpen]=useState(false),[sharedFriendIds,setSharedFriendIds]=useState<string[]>([]),[sharingBusy,setSharingBusy]=useState<string|null>(null);
  const [songQuery,setSongQuery]=useState(''),[onlineTracks,setOnlineTracks]=useState<OnlineTrack[]>([]),[songBusy,setSongBusy]=useState(false),[visibleOnlineCount,setVisibleOnlineCount]=useState(20),[lyricTrack,setLyricTrack]=useState<{title:string;artist:string}|null>(null);
  const [youtubeInput,setYoutubeInput]=useState(''),[youtubeVideoId,setYoutubeVideoId]=useState(''),[youtubeError,setYoutubeError]=useState('');
@@ -66,16 +67,17 @@ export default function App(){
  useEffect(()=>{const code=new URLSearchParams(location.search).get('invite');if(code&&user){supabase.functions.invoke('sonicly-invites',{body:{kind:'redeem_friend',code}}).then(({error})=>{setNotice(error?'Could not accept invite. Sign in with the invited account.':'Friend invitation accepted!');history.replaceState({},'',location.pathname)})}},[user?.id]);
  async function loadAccount(){
   if(!user)return;
-  const [p,pl,fr,st]=await Promise.all([
+  const [p,pl,fr,st,pm]=await Promise.all([
    supabase.from('sonicly_profiles').select('user_id,display_name,username,avatar_path,created_at,updated_at').eq('user_id',user.id).maybeSingle(),
    supabase.from('sonicly_playlists').select('*').order('created_at',{ascending:false}),
    supabase.from('sonicly_friendships').select('user_id,friend_id').eq('status','accepted').eq('blocked',false).or('user_id.eq.'+user.id+',friend_id.eq.'+user.id),
-   supabase.from('sonicly_saved_tracks').select('*').order('created_at',{ascending:false})
+   supabase.from('sonicly_saved_tracks').select('*').order('created_at',{ascending:false}),
+   supabase.from('sonicly_playlist_members').select('playlist_id,role').eq('user_id',user.id)
   ]);
   let accountProfile=p.data;
   if(!accountProfile){const base=(user.email?.split('@')[0]||'listener').toLowerCase().replace(/[^a-z0-9]/g,'').slice(0,18)||'listener';const {data:created,error:createError}=await supabase.from('sonicly_profiles').upsert({user_id:user.id,display_name:base,username:base+'_'+user.id.replace(/-/g,'').slice(0,5)},{onConflict:'user_id'}).select('user_id,display_name,username,avatar_path,created_at,updated_at').single();if(createError)setNotice('Profile setup: '+createError.message);else accountProfile=created;}
   if(accountProfile){setProfile(accountProfile);if(accountProfile.avatar_path){const {data:photo}=await supabase.storage.from('sonicly-avatars').createSignedUrl(accountProfile.avatar_path,3600);setAvatarUrl(photo?.signedUrl||'')}else setAvatarUrl('')}
-  if(pl.data){setPlaylists(pl.data as Playlist[]);const covers=await Promise.all((pl.data as Playlist[]).filter(x=>x.cover_path).map(async x=>{const {data}=await supabase.storage.from('sonicly-avatars').createSignedUrl(x.cover_path!,3600);return [x.id,data?.signedUrl||''] as const}));setPlaylistCoverUrls(Object.fromEntries(covers.filter(x=>x[1])))}if(st.data){const saved=await Promise.all(st.data.map(async t=>{const {data:link}=await supabase.storage.from('sonicly-audio').createSignedUrl(t.storage_path,3600);return link?.signedUrl?{id:t.id,title:t.title,artist:t.artist,url:link.signedUrl,duration:Number(t.duration_seconds||0),source:'backend' as const}:null}));setTracks(old=>[...old.filter(t=>t.source!=='backend'),...saved.filter(Boolean) as Track[]])}if(pl.data)void hydrateSharedPlaylistTracks(pl.data as Playlist[])
+  if(pl.data){const roles=new Map((pm.data||[]).map(x=>[x.playlist_id,x.role]));const all=pl.data as Playlist[];const visible=all.filter(x=>x.owner_id===user.id||roles.get(x.id)==='member');setPendingPlaylistInvites(all.filter(x=>x.owner_id!==user.id&&roles.get(x.id)==='invited'));setPlaylists(visible);const covers=await Promise.all(visible.filter(x=>x.cover_path).map(async x=>{const {data}=await supabase.storage.from('sonicly-avatars').createSignedUrl(x.cover_path!,3600);return [x.id,data?.signedUrl||''] as const}));setPlaylistCoverUrls(Object.fromEntries(covers.filter(x=>x[1])))}if(st.data){const saved=await Promise.all(st.data.map(async t=>{const {data:link}=await supabase.storage.from('sonicly-audio').createSignedUrl(t.storage_path,3600);return link?.signedUrl?{id:t.id,title:t.title,artist:t.artist,url:link.signedUrl,duration:Number(t.duration_seconds||0),source:'backend' as const}:null}));setTracks(old=>[...old.filter(t=>t.source!=='backend'),...saved.filter(Boolean) as Track[]])}if(pl.data)void hydrateSharedPlaylistTracks((pl.data as Playlist[]).filter(x=>x.owner_id===user.id||(pm.data||[]).some(m=>m.playlist_id===x.id&&m.role==='member')))
   const friendIds=[...new Set((fr.data||[]).filter(x=>x.user_id===user.id||x.friend_id===user.id).map(x=>x.user_id===user.id?x.friend_id:x.user_id).filter(id=>id&&id!==user.id))];if(friendIds.length){const {data:friendProfiles,error:friendProfileError}=await supabase.from('sonicly_profiles').select('user_id,display_name,username,avatar_path').in('user_id',friendIds);if(friendProfileError)setNotice('Could not load friend profiles: '+friendProfileError.message);const profiles=friendProfiles||[];setFriends(friendIds.map(friendId=>({user_id:user.id,friend_id:friendId,profile:profiles.find(d=>d.user_id===friendId)})) as Friend[])}else setFriends([]);
  }
    function rowExtension(mime:string){const map:Record<string,string>={'audio/mpeg':'mp3','audio/mp4':'m4a','audio/aac':'aac','audio/wav':'wav','audio/x-wav':'wav','audio/flac':'flac','audio/ogg':'ogg','audio/webm':'webm'};return map[mime]||'mp3'}
@@ -114,17 +116,22 @@ export default function App(){
    if(downloaded){setTracks(old=>old.map(t=>hydrated.find(x=>x.id===t.id)||t));setNotice(downloaded+' shared song(s) downloaded for offline listening.')}
   }
   async function openPlaylistSharing(p:Playlist){
-   setSharePanelOpen(true);const {data,error}=await supabase.from('sonicly_playlist_members').select('user_id').eq('playlist_id',p.id);
+   setSharePanelOpen(true);const {data,error}=await supabase.from('sonicly_playlist_members').select('user_id,role').eq('playlist_id',p.id);
    if(error){setNotice('Could not load playlist members: '+error.message);return}
    setSharedFriendIds((data||[]).map(x=>x.user_id));
   }
+  async function acceptPlaylistInvite(p:Playlist){
+   if(!user?.id)return;const {error}=await supabase.from('sonicly_playlist_members').update({role:'member'}).eq('playlist_id',p.id).eq('user_id',user.id).eq('role','invited');
+   if(error){setNotice('Could not accept playlist: '+error.message);return}
+   setPendingPlaylistInvites(old=>old.filter(x=>x.id!==p.id));setNotice('Playlist accepted. Downloading eligible songs for offline listening…');await loadAccount();
+  }
   async function sharePlaylistWithFriend(p:Playlist,friend:Friend){
    if(!user?.id)return;setSharingBusy(friend.friend_id);
-   const {error}=await supabase.from('sonicly_playlist_members').insert({playlist_id:p.id,user_id:friend.friend_id,role:'member'});
+   const {error}=await supabase.from('sonicly_playlist_members').insert({playlist_id:p.id,user_id:friend.friend_id,role:'invited'});
    if(error){setNotice(error.code==='23505'?'This friend already has access.':error.message);setSharingBusy(null);return}
    await supabase.from('sonicly_playlists').update({is_shared:true}).eq('id',p.id).eq('owner_id',user.id);
    setSharedFriendIds(old=>[...old,friend.friend_id]);setPlaylists(old=>old.map(x=>x.id===p.id?{...x,is_shared:true}:x));
-   setNotice('Playlist shared with '+(friend.profile?.display_name||'your friend')+'. Their Sonicly app will download eligible tracks when it refreshes.');
+   setNotice('Playlist invitation sent to '+(friend.profile?.display_name||'your friend')+'. They can accept it in their Playlists tab; eligible songs will then download automatically.');
    setSharingBusy(null);
   }
 async function loadMessages(friendId:string){
@@ -354,6 +361,7 @@ async function loadMessages(friendId:string){
     <div className="spotify-playlists-top"><div><p className="eyebrow">SONICLY · YOUR COLLECTION</p><h1>Playlists</h1></div><div className="spotify-playlists-actions"><button className="spotify-round-action" aria-label="Search playlists" onClick={()=>{setPage('library');setLibraryTab('Playlists')}}><Search/></button><button className="spotify-round-action" aria-label="Create playlist" onClick={()=>setShowCreate(true)}><Plus/></button></div></div>
     <div className="spotify-playlist-filters"><button className="selected">All</button><button onClick={()=>setShowCreate(true)}>Created by you</button><button onClick={()=>setLibraryTab('Liked')}>Liked</button></div>
     <div className="spotify-playlist-sort"><button onClick={()=>setShowCreate(true)}><Plus size={18}/><span>Create playlist</span></button><span>Recently played <ChevronDown size={15}/></span></div>
+    {pendingPlaylistInvites.length>0&&<section className="playlist-share-panel"><div className="playlist-share-heading"><div><b>Playlist invitations</b><small>Accept a playlist to add it to your library and download eligible songs.</small></div></div>{pendingPlaylistInvites.map(p=><div className="playlist-share-friend" key={p.id}><div className="playlist-share-avatar"><ListMusic/></div><div><b>{p.name}</b><small>Shared with you on Sonicly</small></div><button className="primary" onClick={()=>void acceptPlaylistInvite(p)}>Accept</button></div>)}</section>}
     <div className="spotify-playlist-list">
       <button className="spotify-playlist-item spotify-liked-item" onClick={()=>{setLibraryTab('Liked');setPage('library')}}><span className="spotify-playlist-cover spotify-liked-cover"><Heart fill="currentColor"/></span><span className="spotify-playlist-info"><b>Liked Songs</b><small>Playlist · {likedIds.length} liked songs</small></span><span className="spotify-playlist-status"><Play fill="currentColor"/></span></button>
       {playlists.map((p,i)=><button className="spotify-playlist-item" key={p.id} onClick={()=>{setSelectedPlaylist(p);setPage('playlist')}}><span className={'spotify-playlist-cover spotify-cover-'+(i%6)}>{playlistCoverUrls[p.id]?<img src={playlistCoverUrls[p.id]} alt="Playlist cover"/>:<Disc3/>}</span><span className="spotify-playlist-info"><b>{p.name}</b><small>Playlist · {p.track_ids?.length||0} songs</small></span><MoreHorizontal className="spotify-playlist-more"/></button>)}
