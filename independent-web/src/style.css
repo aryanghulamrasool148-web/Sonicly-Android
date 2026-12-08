@@ -402,3 +402,20 @@ html body .app-shell .player-bar .player-progress{background:var(--accent) !impo
  .color-palette{grid-template-columns:repeat(10,minmax(0,1fr)) !important;gap:7px !important;max-height:260px}
  .palette-tools{align-items:flex-start}
 }
+
+
+/* Expanded now-playing screen: neutral charcoal, including the artwork frame */
+html body .full-player-backdrop{
+  background:linear-gradient(165deg,#171c19 0%,#111513 52%,#090c0a 100%) !important;
+  color:#f3f6f2 !important;
+}
+html body .full-player .full-player-art{
+  background:linear-gradient(145deg,#29332d 0%,#1b211d 58%,#111613 100%) !important;
+  border:1px solid #354139 !important;
+  box-shadow:0 22px 55px #0008 !important;
+}
+html body .full-player .full-player-meta p{color:#b5c0b7 !important}
+html body .full-player .full-player-progress>div{color:#aeb9b1 !important}
+html body .full-player .full-player-tools button{
+  background:#202722 !important;border-color:#3a463e !important;color:#e7eee8 !important;
+}
