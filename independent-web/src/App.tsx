@@ -19,7 +19,7 @@ export default function App(){
  const [playlistName,setPlaylistName]=useState(''),[showCreate,setShowCreate]=useState(false),[query,setQuery]=useState('');
  const [inviteUrl,setInviteUrl]=useState(''),[volume,setVolume]=useState(0.8);
  const audio=useRef<HTMLAudioElement>(null),fileInput=useRef<HTMLInputElement>(null);
- const user=session!.user;
+ const user=session?.user ?? ({ id: '', email: '' } as Session['user']);
 
  useEffect(()=>{supabase.auth.getSession().then(({data})=>{setSession(data.session);setAuthReady(true)});const {data:{subscription}}=supabase.auth.onAuthStateChange((_e,s)=>{setSession(s);setAuthReady(true)});return()=>subscription.unsubscribe()},[]);
  useEffect(()=>{if(!user)return;void loadAccount();},[user?.id]);
