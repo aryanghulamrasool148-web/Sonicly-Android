@@ -511,3 +511,10 @@ html body .full-player .full-player-tools button{
  .spotify-playlist-info b{font-size:13px}
  .spotify-playlist-info small{font-size:11px}
 }
+
+
+.playlist-photo-picker{width:148px;height:148px;margin:4px auto 16px;border:1px dashed #68756b;border-radius:10px;background:#202722;color:#e8eee9;display:grid;place-items:center;overflow:hidden}
+.playlist-photo-picker>span{display:flex;flex-direction:column;align-items:center;gap:7px}
+.playlist-photo-picker small{font-size:10px;color:#aeb8b0}
+.playlist-photo-picker img,.spotify-playlist-cover img{width:100%;height:100%;object-fit:cover;display:block}
+.spotify-playlist-cover{overflow:hidden}
