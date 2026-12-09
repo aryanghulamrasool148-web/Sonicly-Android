@@ -812,3 +812,13 @@ html body .full-player .full-player-tools button{
 
 /* Keep the Up Next dialog above the full-screen player when opened from it. */
 .queue-backdrop{z-index:90}
+
+
+/* Playlist roles, contributor credits, and active chapter labels */
+.playlist-role-picker{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 0}
+.playlist-role-picker label{font-size:12px;color:var(--muted,#888)}
+.playlist-role-picker select,.playlist-share-friend select{max-width:100%;border:1px solid var(--line,rgba(128,128,128,.25));border-radius:10px;background:var(--surface,#171717);color:inherit;padding:8px 10px;font:inherit;font-size:12px}
+.track-credit,.chapter-credit{display:block!important;font-size:10px!important;line-height:1.3;color:var(--muted,#999);font-weight:500}
+.chapter-credit{grid-column:2/-1;margin-top:-4px}
+.now-chapter-title{display:block;color:var(--accent);font-size:10px;font-weight:700;line-height:1.2;letter-spacing:.02em}
+.playlist-share-friend select{width:112px}
