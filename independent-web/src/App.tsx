@@ -18,6 +18,13 @@ type Message = { id:string; from_user_id:string; to_user_id:string; body:string;
 type LiveLocation = {id:string;sender_id:string;recipient_id:string;latitude:number;longitude:number;accuracy_m:number|null;is_active:boolean;expires_at:string;updated_at:string};
 type AIMessage={role:'user'|'model';text:string};
 type AIConversation={id:string;title:string;messages:AIMessage[];created_at:string;updated_at:string};
+
+type LocalAudioRecord={id:string;title:string;artist:string;duration:number;blob:Blob;fileName:string};
+const LOCAL_AUDIO_DB='sonicly-local-audio-v1';
+function openLocalAudioDb():Promise<IDBDatabase>{return new Promise((resolve,reject)=>{const req=indexedDB.open(LOCAL_AUDIO_DB,1);req.onupgradeneeded=()=>{const db=req.result;if(!db.objectStoreNames.contains('tracks'))db.createObjectStore('tracks',{keyPath:'id'})};req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error||new Error('Could not open phone storage'))})}
+async function saveLocalAudio(record:LocalAudioRecord){const db=await openLocalAudioDb();await new Promise<void>((resolve,reject)=>{const tx=db.transaction('tracks','readwrite');tx.objectStore('tracks').put(record);tx.oncomplete=()=>resolve();tx.onerror=()=>reject(tx.error||new Error('Could not save song to phone storage'));tx.onabort=()=>reject(tx.error||new Error('Phone storage save was cancelled'))});db.close()}
+async function readLocalAudio():Promise<LocalAudioRecord[]>{const db=await openLocalAudioDb();const rows=await new Promise<LocalAudioRecord[]>((resolve,reject)=>{const req=db.transaction('tracks','readonly').objectStore('tracks').getAll();req.onsuccess=()=>resolve(req.result||[]);req.onerror=()=>reject(req.error||new Error('Could not read phone music'))});db.close();return rows}
+
 function liveLocationId(body:string){return body.match(/^LIVE_LOCATION:([0-9a-f-]{36})$/i)?.[1]||null}
 type CallRow={id:string;caller_id:string;callee_id:string;caller_name?:string;call_type:'audio'|'video';status:'ringing'|'accepted'|'declined'|'ended'|'missed';offer?:RTCSessionDescriptionInit|null;answer?:RTCSessionDescriptionInit|null;caller_candidates?:RTCIceCandidateInit[];callee_candidates?:RTCIceCandidateInit[]};
 type Chapter = {id:string;time:number;title:string;added_by?:string;added_role?:string;playlist_id?:string};
@@ -206,35 +213,32 @@ async function loadMessages(friendId:string){
  }
  async function addLocalFiles(files:FileList|null){
   if(!files)return;
-  if(!user?.id){setNotice('Sign in to import and save music to your Sonicly library.');return}
-  const added:Track[]=[];const rejected:string[]=[];setBusy(true);
+  const added:Track[]=[];const rejected:string[]=[];const cloudCandidates:{file:File;id:string;title:string;mime:string}[]=[];setBusy(true);
   const audioMimeByExt:Record<string,string>={mp3:'audio/mpeg',m4a:'audio/mp4',mp4:'audio/mp4',aac:'audio/aac',wav:'audio/wav',wave:'audio/wav',flac:'audio/flac',ogg:'audio/ogg',oga:'audio/ogg',opus:'audio/opus'};
   try{
    for(const f of Array.from(files)){
-    const ext=(f.name.split('.').pop()||'').toLowerCase().replace(/[^a-z0-9]/g,'');
-    const mime=f.type||audioMimeByExt[ext]||'';
-    if(!mime.startsWith('audio/')&&!audioMimeByExt[ext]){rejected.push(f.name);continue}
+    const ext=(f.name.split('.').pop()||'').toLowerCase().replace(/[^a-z0-9]/g,'');const mime=f.type||audioMimeByExt[ext]||'';
+    if(!mime.startsWith('audio/')&&!audioMimeByExt[ext]){rejected.push(f.name+' (unsupported audio format)');continue}
     const id=crypto.randomUUID(),title=f.name.replace(/\.[^.]+$/,'');
-    if(f.size>180*1024*1024){rejected.push(f.name+' (each song must be 180 MB or smaller)');continue}
-    const storagePath=user.id+'/'+id+'.'+(ext||'audio');
-    const {error:upErr}=await supabase.storage.from('sonicly-audio').upload(storagePath,f,{upsert:false,contentType:mime||'application/octet-stream'});
-    if(upErr){rejected.push(f.name+' ('+upErr.message+')');continue}
-    const {error:dbErr}=await supabase.from('sonicly_saved_tracks').insert({id,owner_id:user.id,title,artist:'Imported audio',storage_path:storagePath,mime_type:mime||'application/octet-stream',file_size:f.size});
-    if(dbErr){await supabase.storage.from('sonicly-audio').remove([storagePath]);rejected.push(f.name+' ('+dbErr.message+')');continue}
-    const {data:link,error:linkErr}=await supabase.storage.from('sonicly-audio').createSignedUrl(storagePath,3600);
-    if(link?.signedUrl)added.push({id,owner_id:user.id,title,artist:'Imported audio',url:link.signedUrl,duration:0,source:'backend'});
-    else rejected.push(f.name+' (saved, but playback link failed'+(linkErr?.message?': '+linkErr.message:'')+')');
+    if(f.size>500*1024*1024){rejected.push(f.name+' (maximum supported size is 500 MB)');continue}
+    try{await saveLocalAudio({id,title,artist:'Imported · On this phone',duration:0,blob:f,fileName:f.name});added.push({id,owner_id:user?.id||undefined,title,artist:'Imported · On this phone',url:URL.createObjectURL(f),duration:0,source:'local'});cloudCandidates.push({file:f,id,title,mime:mime||'application/octet-stream'})}
+    catch(storageError){rejected.push(f.name+' (could not save to phone storage: '+(storageError instanceof Error?storageError.message:'storage full')+')')}
    }
-   setTracks(old=>[...old,...added]);
-   if(added.length&&rejected.length)setNotice('Imported '+added.length+' song(s). Some files were skipped: '+rejected.slice(0,2).join('; '));
-   else if(rejected.length)setNotice('Some songs were skipped: '+rejected.slice(0,3).join('; '));
-   else if(added.length)setNotice('Successfully imported '+added.length+' song(s) to your Sonicly library.');
-   else setNotice(rejected.length?'Could not import: '+rejected.slice(0,3).join('; '):'No supported audio files were selected. Try MP3, M4A, AAC, WAV, FLAC, OGG or OPUS.');
-  }catch(e){setNotice('Import failed: '+(e instanceof Error?e.message:String(e)))}
-  finally{setBusy(false)}
+   if(added.length){setTracks(old=>[...old,...added]);setNotice('Saved '+added.length+' song(s) on this phone. They can play offline. Cloud backup will be attempted when you are signed in.')}
+   for(const item of cloudCandidates){
+    if(!user?.id||!navigator.onLine)continue;
+    const ext=(item.file.name.split('.').pop()||'audio').toLowerCase().replace(/[^a-z0-9]/g,'')||'audio';const storagePath=user.id+'/'+item.id+'.'+ext;
+    try{const {error:upErr}=await supabase.storage.from('sonicly-audio').upload(storagePath,item.file,{upsert:false,contentType:item.mime});if(upErr){rejected.push(item.file.name+' cloud backup skipped (kept on phone): '+upErr.message);continue}
+     const {error:dbErr}=await supabase.from('sonicly_saved_tracks').insert({id:item.id,owner_id:user.id,title:item.title,artist:'Imported audio',storage_path:storagePath,mime_type:item.mime,file_size:item.file.size});
+     if(dbErr){await supabase.storage.from('sonicly-audio').remove([storagePath]);rejected.push(item.file.name+' cloud backup skipped (kept on phone): '+dbErr.message)}
+    }catch(cloudError){rejected.push(item.file.name+' cloud backup failed (kept on phone): '+(cloudError instanceof Error?cloudError.message:'network error'))}
+   }
+   if(rejected.length)setNotice((added.length?'Saved '+added.length+' song(s) on this phone. ':'')+'Cloud backup/import notes: '+rejected.slice(0,3).join('; '));
+   else if(!added.length)setNotice('No supported audio files were saved. Try MP3, M4A, AAC, WAV, FLAC, OGG or OPUS.');
+  }catch(e){setNotice('Import failed: '+(e instanceof Error?e.message:String(e)))}finally{setBusy(false)}
  }
  function ensureAudioFx(){const el=audio.current;if(!el||audioSource.current)return;try{const Ctx=window.AudioContext||(window as any).webkitAudioContext;if(!Ctx)return;el.crossOrigin='anonymous';const ctx=new Ctx();const source=ctx.createMediaElementSource(el);const freqs=[80,250,1000,4000,10000];const types:BiquadFilterType[]=['lowshelf','peaking','peaking','peaking','highshelf'];const nodes=freqs.map((frequency,i)=>{const n=ctx.createBiquadFilter();n.type=types[i];n.frequency.value=frequency;n.Q.value=i===0||i===4?0.7:1;return n});source.connect(nodes[0]);for(let i=0;i<nodes.length-1;i++)nodes[i].connect(nodes[i+1]);const dry=ctx.createGain(),wet=ctx.createGain(),verb=ctx.createConvolver();nodes[nodes.length-1].connect(dry);dry.connect(ctx.destination);nodes[nodes.length-1].connect(verb);verb.connect(wet);wet.connect(ctx.destination);dryGain.current=dry;wetGain.current=wet;convolver.current=verb;audioContext.current=ctx;audioSource.current=source;eqNodes.current=nodes;applyEq(eqValues,bassBoost);applyReverb(reverb)}catch{setNotice('Audio effects are unavailable for this audio source on this browser.')}}
- function applyEq(values:number[],boost:boolean){if(!eqNodes.current.length)ensureAudioFx();const ctx=audioContext.current;if(ctx?.state==='suspended')void ctx.resume().catch(()=>{});eqNodes.current.forEach((n,i)=>{n.gain.value=Math.max(-12,Math.min(12,(values[i]||0)+(boost&&i===0?6:0)))})}
+ function applyEq(values:number[],boost:boolean){if(!eqNodes.current.length)ensureAudioFx();const ctx=audioContext.current;if(ctx?.state==='suspended')void ctx.resume().catch(()=>{});eqNodes.current.forEach((n,i)=>{const target=Math.max(-12,Math.min(12,(values[i]||0)+(boost&&i===0?6:0)));if(ctx)n.gain.setTargetAtTime(target,ctx.currentTime,0.045);else n.gain.value=target})}
  function applyReverb(name:string){if(!audioContext.current||!convolver.current)ensureAudioFx();const ctx=audioContext.current,verb=convolver.current;if(!ctx||!verb)return;if(ctx.state==='suspended')void ctx.resume().catch(()=>{});if(name==='Off'){if(dryGain.current)dryGain.current.gain.value=1;if(wetGain.current)wetGain.current.gain.value=0;return}const presets:Record<string,[number,number]>={'Small Room':[0.35,0.18],'Room':[0.7,0.24],'Large Room':[1.1,0.3],'Hall':[2.2,0.35],'Cathedral':[4.2,0.42],'Plate':[1.6,0.25]};const [seconds,mix]=presets[name]||presets.Room;const length=Math.floor(ctx.sampleRate*seconds),buffer=ctx.createBuffer(2,length,ctx.sampleRate);for(let c=0;c<2;c++){const data=buffer.getChannelData(c);for(let i=0;i<length;i++)data[i]=(Math.random()*2-1)*Math.pow(1-i/length,3)}verb.buffer=buffer;if(dryGain.current)dryGain.current.gain.value=1-mix*.55;if(wetGain.current)wetGain.current.gain.value=mix}
  function playTrack(t:Track,playlistId?:string){const el=audio.current;setCurrentPlaylistId(playlistId||null);setCurrent(t);setPlaying(false);setTime(0);setDuration(t.duration||0);setLoopChapter(null);if(!el)return;el.pause();const fxEnabled=eqPreset!=='Flat'||bassBoost||reverb!=='Off';if(fxEnabled&&!audioSource.current){el.crossOrigin='anonymous';ensureAudioFx()}else if(audioSource.current){el.crossOrigin='anonymous'}else{el.removeAttribute('crossorigin')}el.preload='auto';el.src=t.url;el.volume=volume;el.load();void el.play().then(()=>{if(audioContext.current?.state==='suspended')return audioContext.current.resume()}).catch(()=>{setPlaying(false);setNotice('This track could not start. Check the connection and tap play again.')})}
  async function persistChapterList(trackId:string,next:Chapter[]){if(!user?.id||!current||current.id!==trackId||current.owner_id!==user.id)return;const {error}=await supabase.from('sonicly_track_chapters').upsert({track_id:trackId,owner_id:user.id,chapters:next,updated_at:new Date().toISOString()},{onConflict:'track_id'});if(error)setNotice('Chapter sync failed: '+error.message)}
