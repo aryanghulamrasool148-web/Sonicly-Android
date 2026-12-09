@@ -32,7 +32,7 @@ jobs:
 
       - name: Install frontend and Capacitor dependencies
         working-directory: independent-web
-        run: npm install
+        run: npm install --legacy-peer-deps
 
       - name: Build Sonicly frontend for bundled Android assets
         working-directory: independent-web
