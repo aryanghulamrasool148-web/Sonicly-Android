@@ -213,7 +213,7 @@ async function loadMessages(friendId:string){
     const mime=f.type||audioMimeByExt[ext]||'';
     if(!mime.startsWith('audio/')&&!audioMimeByExt[ext]){rejected.push(f.name);continue}
     const id=crypto.randomUUID(),title=f.name.replace(/\.[^.]+$/,'');
-    if(f.size>50*1024*1024){added.push({id,title,artist:'Imported from this device · local only',url:URL.createObjectURL(f),duration:0,source:'local'});continue}
+    if(f.size>180*1024*1024){rejected.push(f.name+' (each song must be 180 MB or smaller)');continue}
     const storagePath=user.id+'/'+id+'.'+(ext||'audio');
     const {error:upErr}=await supabase.storage.from('sonicly-audio').upload(storagePath,f,{upsert:false,contentType:mime||'application/octet-stream'});
     if(upErr){rejected.push(f.name+' ('+upErr.message+')');continue}
@@ -225,7 +225,7 @@ async function loadMessages(friendId:string){
    }
    setTracks(old=>[...old,...added]);
    if(added.length&&rejected.length)setNotice('Imported '+added.length+' song(s). Some files were skipped: '+rejected.slice(0,2).join('; '));
-   else if(added.some(t=>t.source==='local'))setNotice('Imported '+added.length+' song(s). Files over 50 MB play locally and must be re-imported after refreshing Sonicly.');
+   else if(rejected.length)setNotice('Some songs were skipped: '+rejected.slice(0,3).join('; '));
    else if(added.length)setNotice('Successfully imported '+added.length+' song(s) to your Sonicly library.');
    else setNotice(rejected.length?'Could not import: '+rejected.slice(0,3).join('; '):'No supported audio files were selected. Try MP3, M4A, AAC, WAV, FLAC, OGG or OPUS.');
   }catch(e){setNotice('Import failed: '+(e instanceof Error?e.message:String(e)))}
