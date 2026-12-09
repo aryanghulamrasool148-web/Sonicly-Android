@@ -384,16 +384,16 @@ async function loadMessages(friendId:string){
   void MediaSession.setMetadata({title:currentChapter?.title||current.title,artist:currentChapter?current.title+' · '+current.artist:current.artist,album:'Sonicly'}).catch(()=>{});
   void MediaSession.setPlaybackState({playbackState:playing?'playing':'paused'}).catch(()=>{});
   const handlers:[string,(details:any)=>void][]=[
-   ['play',()=>{if(audio.current?.paused)togglePlay()}],
+   ['play',()=>{const el=audio.current;if(!el||!el.paused)return;if(eqPreset!=='Flat'||bassBoost||reverb!=='Off'){ensureAudioFx();if(audioContext.current?.state==='suspended')void audioContext.current.resume().catch(()=>{})}void el.play().catch(()=>setNotice('Android could not resume playback. Reopen Sonicly and try again.'))}],
    ['pause',()=>{audio.current?.pause();setPlaying(false)}],
    ['previoustrack',()=>nextTrack(-1)],
    ['nexttrack',()=>nextTrack(1)],
-   ['seekto',(details)=>{if(details.seekTime!=null&&audio.current){audio.current.currentTime=details.seekTime;setTime(details.seekTime)}}],
+   ['seekto',(details)=>{if(details.seekTime!=null&&audio.current){audio.current.currentTime=Math.max(0,details.seekTime);setTime(audio.current.currentTime)}}],
    ['seekbackward',()=>{if(audio.current){audio.current.currentTime=Math.max(0,audio.current.currentTime-10);setTime(audio.current.currentTime)}}],
    ['seekforward',()=>{if(audio.current){audio.current.currentTime=Math.min(audio.current.duration||Infinity,audio.current.currentTime+10);setTime(audio.current.currentTime)}}],
-   ['stop',()=>{audio.current?.pause();setPlaying(false);void MediaSession.setPlaybackState({playbackState:'none'})}]
+   ['stop',()=>{audio.current?.pause();setPlaying(false);void MediaSession.setPlaybackState({playbackState:'none'}).catch(()=>{})}]
   ];
-  handlers.forEach(([action,handler])=>void MediaSession.setActionHandler({action:action as any},handler).catch(()=>{}));
+  void Promise.all(handlers.map(([action,handler])=>MediaSession.setActionHandler({action:action as any},handler))).catch(error=>setNotice('Android media controls could not register: '+(error instanceof Error?error.message:'plugin error')));
   return()=>{handlers.forEach(([action])=>void MediaSession.setActionHandler({action:action as any},null).catch(()=>{}))};
  },[current?.id,currentChapter?.id,currentChapter?.title,playing,tracks,queue,playlists,currentPlaylistId]);
  useEffect(()=>{
