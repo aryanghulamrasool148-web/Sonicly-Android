@@ -18,7 +18,8 @@
     "@capacitor/app": "^7.0.2",
     "@capacitor/browser": "^7.0.2",
     "@capacitor/filesystem": "^7.1.4",
-    "@capgo/capacitor-media-session": "7.3.0"
+    "@capgo/capacitor-media-session": "7.3.0",
+    "@odion-cloud/capacitor-mediastore": "^1.0.21"
   },
   "devDependencies": {
     "@types/react": "^18.3.18",
