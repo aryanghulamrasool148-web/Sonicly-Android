@@ -1,5 +1,9 @@
 name: Build Sonicly 3.0 Native APK
 
+concurrency:
+  group: sonicly-native-build-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   workflow_dispatch:
   push:
