@@ -228,7 +228,9 @@ internal fun SoniclySocialCenter(token: String, email: String, onBack: () -> Uni
                     }
                     mediaLinks = loaded
                 }
-                LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    wallpaperBitmap?.let { Image(it.asImageBitmap(), null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alpha = 0.22f) }
+                    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     items((0 until rows.length()).mapNotNull { rows.optJSONObject(it) }) { row ->
                         val mine = row.optString("from_user_id") == myUserId
                         Column(Modifier.fillMaxWidth().background(if (mine) Color(0xFF35264A) else SocialPanel, RoundedCornerShape(12.dp)).padding(10.dp)) {
@@ -246,6 +248,8 @@ internal fun SoniclySocialCenter(token: String, email: String, onBack: () -> Uni
                             }
                             Text(row.optString("created_at"), color = SocialMuted, fontSize = 10.sp)
                         }
+                    }
+                }
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -277,6 +281,7 @@ internal fun SoniclySocialCenter(token: String, email: String, onBack: () -> Uni
                 LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     item {
                         SocialCard("Your profile") {
+                            avatarBitmap?.let { Image(it.asImageBitmap(), null, modifier = Modifier.size(76.dp).clip(CircleShape), contentScale = ContentScale.Crop) }
                             OutlinedTextField(displayName, { displayName = it }, label = { Text("Display name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                             OutlinedTextField(username, { username = it }, label = { Text("Username") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                             OutlinedButton(enabled = !busy, onClick = { avatarPicker.launch("image/*") }) { Icon(Icons.Default.AddAPhoto, null); Spacer(Modifier.width(6.dp)); Text("Upload profile photo") }
