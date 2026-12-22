@@ -76,6 +76,7 @@ internal fun SoniclySocialCenter(token: String, email: String, onBack: () -> Uni
     var voiceFile by remember { mutableStateOf<File?>(null) }
     var isRecording by remember { mutableStateOf(false) }
     var mediaLinks by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var mediaBitmaps by remember { mutableStateOf<Map<String, Bitmap>>(emptyMap()) }
     var avatarBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var wallpaperBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var showStickerTray by remember { mutableStateOf(false) }
@@ -232,6 +233,15 @@ internal fun SoniclySocialCenter(token: String, email: String, onBack: () -> Uni
                         }
                     }
                     mediaLinks = loaded
+                    val previews = mutableMapOf<String, Bitmap>()
+                    for ((messageId, url) in loaded) {
+                        val row = (0 until rows.length()).asSequence().mapNotNull { rows.optJSONObject(it) }
+                            .firstOrNull { it.optString("id") == messageId }
+                        if (row?.optString("media_type") == "image") {
+                            loadSocialImage(url)?.let { previews[messageId] = it }
+                        }
+                    }
+                    mediaBitmaps = previews
                 }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     wallpaperBitmap?.let { Image(it.asImageBitmap(), null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alpha = 0.22f) }
@@ -245,7 +255,13 @@ internal fun SoniclySocialCenter(token: String, email: String, onBack: () -> Uni
                             if (mediaPath.isNotBlank()) {
                                 val kind = row.optString("media_type", "file")
                                 Text(when (kind) { "image" -> "Photo / GIF attachment"; "video" -> "Video attachment"; "voice" -> "Voice message"; "audio" -> "Audio attachment"; else -> "File attachment" }, color = Color.White, fontSize = 13.sp)
-                                val link = mediaLinks[row.optString("id")]
+                                val messageId = row.optString("id")
+                                mediaBitmaps[messageId]?.let { preview ->
+                                    Image(preview.asImageBitmap(), contentDescription = "Shared photo or GIF",
+                                        modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp).clip(RoundedCornerShape(10.dp)),
+                                        contentScale = ContentScale.Fit)
+                                }
+                                val link = mediaLinks[messageId]
                                 if (link != null) TextButton(onClick = {
                                     try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link))) }
                                     catch (_: Exception) { status = "No app is available to open this attachment." }
