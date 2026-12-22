@@ -734,7 +734,7 @@ private fun FullPlayer(title: String, artist: String, playing: Boolean, onToggle
         Spacer(Modifier.height(4.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
             TextButton(onClick = { showChapters = true }) { Icon(Icons.Default.Bookmarks, null); Spacer(Modifier.width(6.dp)); Text("Chapters (" + chapters.size + ")") }
-            TextButton(onClick = { showLyrics = true }) { Icon(Icons.Default.Lyrics, null); Spacer(Modifier.width(6.dp)); Text("Lyrics") }
+            TextButton(onClick = { showLyrics = true }) { Icon(Icons.Default.MusicNote, null); Spacer(Modifier.width(6.dp)); Text("Lyrics") }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
             IconButton(onClick = onShuffle) { Icon(Icons.Default.Shuffle, "Shuffle", tint = if (shuffleEnabled) Purple else Muted) }
