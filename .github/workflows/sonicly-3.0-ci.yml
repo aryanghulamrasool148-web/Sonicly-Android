@@ -97,11 +97,40 @@ jobs:
           kotlin_main = main.with_suffix(".kt")
           kotlin_main.write_text("""package com.sonicly.three
           import android.os.Bundle
+          import android.util.Log
+          import android.graphics.Color
+          import android.view.Gravity
+          import android.widget.ScrollView
+          import android.widget.TextView
+          import android.widget.Toast
           import com.getcapacitor.BridgeActivity
+
           class MainActivity : BridgeActivity() {
               override fun onCreate(savedInstanceState: Bundle?) {
-                  registerPlugin(SoniclyPlaybackPlugin::class.java)
-                  super.onCreate(savedInstanceState)
+                  try {
+                      registerPlugin(SoniclyPlaybackPlugin::class.java)
+                  } catch (error: Throwable) {
+                      Log.e("Sonicly3Startup", "Playback plugin registration failed", error)
+                      Toast.makeText(this, "Sonicly 3.0: playback module failed to load", Toast.LENGTH_LONG).show()
+                  }
+                  try {
+                      super.onCreate(savedInstanceState)
+                  } catch (error: Throwable) {
+                      Log.e("Sonicly3Startup", "Fatal startup error", error)
+                      val details = TextView(this).apply {
+                          text = "SONICLY 3.0 STARTUP ERROR\\n\\n" +
+                              (error.message ?: error.javaClass.name) + "\\n\\n" +
+                              error.stackTraceToString()
+                          textSize = 13f
+                          setTextColor(Color.WHITE)
+                          setPadding(28, 36, 28, 36)
+                      }
+                      val scroll = ScrollView(this).apply {
+                          setBackgroundColor(Color.rgb(22, 18, 32))
+                          addView(details)
+                      }
+                      setContentView(scroll)
+                  }
               }
           }
           """)
