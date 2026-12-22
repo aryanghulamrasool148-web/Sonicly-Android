@@ -164,7 +164,7 @@ class MainActivity : ComponentActivity() {
             try {
                 val c = controllerFuture?.get() ?: return@addListener
                 controller = c
-                attachAudioEffects(c.audioSessionId)
+                attachAudioEffects(SoniclyAudioSession.id)
                 lifecycleScope.launch {
                     while (true) {
                         playbackPosition = c.currentPosition.coerceAtLeast(0L)
