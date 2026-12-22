@@ -7,7 +7,7 @@
 - Existing localStorage values are migrated into IndexedDB when the database is opened. localStorage remains a compatibility layer and fallback.
 - Android MediaStore-scanned songs remain in the phone's media library; Sonicly stores their references, not duplicate copies of those files.
 
-## Restart recovery
+## Android permissions\n- The Android build declares legacy external-storage read access for Android 6–12 (capped at API 32) and granular audio read access for Android 13+; music scanning checks the plugin's permission status before reading MediaStore.\n- Camera, microphone, notification, and media-playback foreground-service permissions are declared for their respective features. A denied music permission produces a direct Android Settings path instead of an empty-library message.\n\n## Restart recovery
 - When Android backgrounds the app, Sonicly checkpoints the current local/device track and playback position.
 - On restart, the app restores the local track selection and position in a paused state. The listener can press Play to resume.
 - The Android back button closes open panels first, returns to Home from other sections, and exits the activity from Home.
