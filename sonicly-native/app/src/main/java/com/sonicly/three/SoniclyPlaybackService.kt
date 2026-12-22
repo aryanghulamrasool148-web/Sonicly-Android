@@ -12,7 +12,8 @@ class SoniclyPlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         val attributes = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build()
-        val exo = ExoPlayer.Builder(this).setAudioAttributes(attributes, true).setHandleAudioBecomingNoisy(true).build()
+        val exo = ExoPlayer.Builder(this).setAudioAttributes(attributes, true).setHandleAudioBecomingNoisy(true)
+            .setSeekBackIncrementMs(10_000L).setSeekForwardIncrementMs(10_000L).build()
         player = exo
         session = MediaSession.Builder(this, exo).build()
     }
