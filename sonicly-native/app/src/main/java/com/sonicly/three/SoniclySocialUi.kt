@@ -51,6 +51,7 @@ internal fun SoniclySocialCenter(token: String, email: String, onBack: () -> Uni
     var recorder by remember { mutableStateOf<MediaRecorder?>(null) }
     var voiceFile by remember { mutableStateOf<File?>(null) }
     var isRecording by remember { mutableStateOf(false) }
+    var mediaLinks by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
 
     fun runTask(task: suspend () -> Unit) {
         if (token.isBlank()) { status = "Sign in through Sonicly Cloud before using Social."; return }
@@ -186,11 +187,33 @@ internal fun SoniclySocialCenter(token: String, email: String, onBack: () -> Uni
                     }) { Text("Block", color = Color(0xFFFF8B8B)) }
                 }
                 val rows = if (isGroup) groupMessages else messages
+                LaunchedEffect(token, activeFriend?.optString("user_id"), activeGroup?.optString("id"), rows.length()) {
+                    val loaded = mutableMapOf<String, String>()
+                    for (index in 0 until rows.length()) {
+                        val item = rows.optJSONObject(index) ?: continue
+                        val path = item.optString("media_path")
+                        if (path.isNotBlank()) {
+                            try { loaded[item.optString("id")] = SoniclySocial.signedMediaUrl(token, "sonicly-chat-media", path) } catch (_: Exception) { }
+                        }
+                    }
+                    mediaLinks = loaded
+                }
                 LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     items((0 until rows.length()).mapNotNull { rows.optJSONObject(it) }) { row ->
                         val mine = row.optString("from_user_id") == myUserId
                         Column(Modifier.fillMaxWidth().background(if (mine) Color(0xFF35264A) else SocialPanel, RoundedCornerShape(12.dp)).padding(10.dp)) {
-                            Text(row.optString("body"), color = Color.White, fontSize = 14.sp)
+                            val body = row.optString("body")
+                            val mediaPath = row.optString("media_path")
+                            if (body.isNotBlank()) Text(body, color = Color.White, fontSize = 14.sp)
+                            if (mediaPath.isNotBlank()) {
+                                val kind = row.optString("media_type", "file")
+                                Text(when (kind) { "image" -> "Photo / GIF attachment"; "video" -> "Video attachment"; "voice" -> "Voice message"; "audio" -> "Audio attachment"; else -> "File attachment" }, color = Color.White, fontSize = 13.sp)
+                                val link = mediaLinks[row.optString("id")]
+                                if (link != null) TextButton(onClick = {
+                                    try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link))) }
+                                    catch (_: Exception) { status = "No app is available to open this attachment." }
+                                }) { Text("Open attachment", color = SocialPurple) }
+                            }
                             Text(row.optString("created_at"), color = SocialMuted, fontSize = 10.sp)
                         }
                     }
