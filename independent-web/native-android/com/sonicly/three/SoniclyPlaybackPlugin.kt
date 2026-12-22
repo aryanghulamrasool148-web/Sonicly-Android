@@ -24,6 +24,9 @@ class SoniclyPlaybackPlugin : Plugin() {
                 data.put("position", intent.getLongExtra("position", 0L))
                 data.put("duration", intent.getLongExtra("duration", 0L))
                 data.put("playing", intent.getBooleanExtra("playing", false))
+                data.put("mediaId", intent.getStringExtra("mediaId") ?: "")
+                data.put("title", intent.getStringExtra("title") ?: "")
+                data.put("artist", intent.getStringExtra("artist") ?: "")
                 notifyListeners("playbackProgress", data)
             }
         }
@@ -48,6 +51,27 @@ class SoniclyPlaybackPlugin : Plugin() {
             putExtra("title", call.getString("title") ?: "Unknown title")
             putExtra("artist", call.getString("artist") ?: "Unknown artist")
             putExtra("artwork", call.getString("artwork") ?: "")
+            val urls = call.getArray("queueUrls")
+            val titles = call.getArray("queueTitles")
+            val artists = call.getArray("queueArtists")
+            val artwork = call.getArray("queueArtwork")
+            if (urls != null) {
+                val urlList = ArrayList<String>()
+                val titleList = ArrayList<String>()
+                val artistList = ArrayList<String>()
+                val artworkList = ArrayList<String>()
+                for (i in 0 until urls.length()) {
+                    urlList.add(urls.optString(i, ""))
+                    titleList.add(titles?.optString(i, "Unknown title") ?: "Unknown title")
+                    artistList.add(artists?.optString(i, "Unknown artist") ?: "Unknown artist")
+                    artworkList.add(artwork?.optString(i, "") ?: "")
+                }
+                putStringArrayListExtra("queueUrls", urlList)
+                putStringArrayListExtra("queueTitles", titleList)
+                putStringArrayListExtra("queueArtists", artistList)
+                putStringArrayListExtra("queueArtwork", artworkList)
+                putExtra("queueIndex", call.getInt("queueIndex") ?: 0)
+            }
         }
         try {
             ContextCompat.startForegroundService(context, intent)
