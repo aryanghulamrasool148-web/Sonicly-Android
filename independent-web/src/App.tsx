@@ -251,7 +251,7 @@ async function loadMessages(friendId:string){
     artist:String(song.artist||'Unknown artist'),url:String(song.uri).startsWith('content://')?String(song.uri):Capacitor.convertFileSrc(String(song.uri)),
     duration:Number(song.duration||0)/1000,source:'device' as const
    }));
-   setTracks(old=>[...old.filter(track=>track.source!=='device'),...found]);setRecentlyAddedIds(old=>[...found.map(t=>t.id),...old.filter(id=>!found.some(t=>t.id===id))].slice(0,200));
+   const newlyFound=found.filter(t=>!tracks.some(existing=>existing.id===t.id));setTracks(old=>[...old.filter(track=>track.source!=='device'),...found]);if(newlyFound.length)setRecentlyAddedIds(old=>[...newlyFound.map(t=>t.id),...old.filter(id=>!newlyFound.some(t=>t.id===id))].slice(0,200));
    setNotice(found.length?('Found '+found.length+' songs on your phone. No importing or copying needed.'):'No audio files were found. Check that your songs are visible in the phone Music app.');
   }catch(error){setNotice('Could not scan phone music: '+(error instanceof Error?error.message:'Permission or MediaStore error'))}
   finally{setScanningPhone(false)}
@@ -390,7 +390,7 @@ async function loadMessages(friendId:string){
  function openLyricSource(provider:string){if(!lyricTrack)return;window.open(lyricSearchUrl(lyricTrack.title,lyricTrack.artist,provider),'_blank','noopener,noreferrer')}
  
  const filtered=useMemo(()=>{const rows=tracks.filter(t=>(t.title+' '+t.artist).toLowerCase().includes(query.toLowerCase()));return rows.sort((a,b)=>{if(librarySort==='title')return a.title.localeCompare(b.title);if(librarySort==='artist')return a.artist.localeCompare(b.artist)||a.title.localeCompare(b.title);if(librarySort==='duration')return a.duration-b.duration;const ai=recentlyPlayedIds.indexOf(a.id),bi=recentlyPlayedIds.indexOf(b.id);return (ai<0?999:ai)-(bi<0?999:bi)})},[tracks,query,librarySort,recentlyPlayedIds]);
-  const visibleLibraryTracks=libraryTab==='Recently Played'?filtered.filter(t=>recentlyPlayedIds.includes(t.id)):libraryTab==='Recently Added'?filtered.filter(t=>recentlyAddedIds.includes(t.id)):filtered.filter(t=>libraryTab==='Liked'?likedIds.includes(t.id):libraryTab==='Downloads'?t.source==='local':true);
+  const visibleLibraryTracks=libraryTab==='Recently Played'?filtered.filter(t=>recentlyPlayedIds.includes(t.id)):libraryTab==='Recently Added'?filtered.filter(t=>recentlyAddedIds.includes(t.id)).sort((a,b)=>recentlyAddedIds.indexOf(a.id)-recentlyAddedIds.indexOf(b.id)):filtered.filter(t=>libraryTab==='Liked'?likedIds.includes(t.id):libraryTab==='Downloads'?t.source==='local':true);
   const visiblePlaylists=playlists.filter(p=>p.name.toLowerCase().includes(query.toLowerCase()));
  const activeChapters=current?[...(chapters[current.id]||[]),...(currentPlaylistId?(chapterContributions[current.id]||[]).filter(c=>c.playlist_id===currentPlaylistId):[])].sort((a,b)=>a.time-b.time):[];
  const canEditChapters=!!current&&current.source==='backend'&&current.owner_id===user.id;
