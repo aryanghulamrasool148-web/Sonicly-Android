@@ -140,12 +140,16 @@ class MainActivity : ComponentActivity() {
         if (cloudToken.isBlank()) { cloudMessage = "Sign in first to use cloud backup."; return }
         cloudBusy = true
         cloudMessage = "Saving your library to the cloud…"
+        fun trackJson(id: Long): JSONObject? {
+            val track = tracks.firstOrNull { it.id == id } ?: return null
+            return JSONObject().put("title", track.title).put("artist", track.artist).put("album", track.album)
+        }
         val data = JSONObject()
             .put("playlists", JSONArray().also { array -> playlists.forEach { (name, ids) ->
-                array.put(JSONObject().put("name", name).put("ids", JSONArray(ids)))
+                array.put(JSONObject().put("name", name).put("tracks", JSONArray().also { list -> ids.forEach { id -> trackJson(id)?.let { list.put(it) } } }))
             } })
-            .put("favorites", JSONArray(favorites.toList()))
-            .put("recently_played", JSONArray(recentlyPlayed))
+            .put("favorites", JSONArray().also { list -> favorites.forEach { id -> trackJson(id)?.let { list.put(it) } } })
+            .put("recently_played", JSONArray().also { list -> recentlyPlayed.forEach { id -> trackJson(id)?.let { list.put(it) } } })
         lifecycleScope.launch {
             try { cloudMessage = SoniclyCloud.uploadBackup(cloudToken, data) }
             catch (e: Exception) { cloudMessage = e.message ?: "Cloud backup failed." }
@@ -160,20 +164,27 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             try {
                 val data = SoniclyCloud.downloadBackup(cloudToken)
+                fun resolveTracks(array: JSONArray?): List<Long> {
+                    if (array == null) return emptyList()
+                    return (0 until array.length()).mapNotNull { index ->
+                        val item = array.optJSONObject(index) ?: return@mapNotNull null
+                        val title = item.optString("title")
+                        val artist = item.optString("artist")
+                        val album = item.optString("album")
+                        tracks.firstOrNull { it.title == title && it.artist == artist && it.album == album }?.id
+                    }
+                }
                 val restored = mutableMapOf<String, List<Long>>()
                 val list = data.optJSONArray("playlists") ?: JSONArray()
                 for (i in 0 until list.length()) {
                     val item = list.getJSONObject(i)
-                    val ids = item.optJSONArray("ids") ?: JSONArray()
-                    restored[item.getString("name")] = (0 until ids.length()).mapNotNull { ids.optLong(it).takeIf { id -> id > 0L } }
+                    restored[item.getString("name")] = resolveTracks(item.optJSONArray("tracks"))
                 }
-                val fav = data.optJSONArray("favorites") ?: JSONArray()
-                val recent = data.optJSONArray("recently_played") ?: JSONArray()
                 playlists = restored
-                favorites = (0 until fav.length()).mapNotNull { fav.optLong(it).takeIf { id -> id > 0L } }.toSet()
-                recentlyPlayed = (0 until recent.length()).mapNotNull { recent.optLong(it).takeIf { id -> id > 0L } }.distinct().take(100)
+                favorites = resolveTracks(data.optJSONArray("favorites")).toSet()
+                recentlyPlayed = resolveTracks(data.optJSONArray("recently_played")).distinct().take(100)
                 saveCollections()
-                cloudMessage = "Cloud library restored on this phone."
+                cloudMessage = "Cloud library restored. Tracks are matched against music on this phone."
             } catch (e: Exception) { cloudMessage = e.message ?: "Cloud restore failed." }
             finally { cloudBusy = false }
         }
