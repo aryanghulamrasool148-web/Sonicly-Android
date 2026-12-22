@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - sonicly-native-rebuild
+      - sonicly-3.0
     paths:
       - 'independent-web/**'
       - '.github/workflows/build-sonicly-native.yml'
