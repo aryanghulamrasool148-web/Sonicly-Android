@@ -47,6 +47,65 @@ jobs:
           npx cap add android
           npx cap sync android
 
+      - name: Install native Media3 playback service
+        working-directory: independent-web
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          app = Path("android/app")
+          package_dir = app / "src/main/java/com/sonicly/three"
+          package_dir.mkdir(parents=True, exist_ok=True)
+          native = Path("native-android/com/sonicly/three")
+          for name in ("SoniclyPlaybackPlugin.kt", "SoniclyPlaybackService.kt"):
+              source = native / name
+              if not source.exists():
+                  raise SystemExit(f"Missing native playback source: {source}")
+              (package_dir / name).write_text(source.read_text())
+          gradle = app / "build.gradle"
+          text = gradle.read_text()
+          if "androidx.media3:media3-exoplayer" not in text:
+              match = re.search(r"dependencies\\s*\\{", text)
+              if not match:
+                  raise SystemExit("Could not find app Gradle dependencies block")
+              deps = (
+                  '\\n    implementation "androidx.media3:media3-exoplayer:1.6.1"'
+                  '\\n    implementation "androidx.media3:media3-session:1.6.1"\\n'
+              )
+              text = text[:match.end()] + deps + text[match.end():]
+              gradle.write_text(text)
+          manifest = app / "src/main/AndroidManifest.xml"
+          xml = manifest.read_text()
+          if "com.sonicly.three.SoniclyPlaybackService" not in xml:
+              service = '''
+                  <service
+                      android:name="com.sonicly.three.SoniclyPlaybackService"
+                      android:exported="true"
+                      android:foregroundServiceType="mediaPlayback">
+                      <intent-filter>
+                          <action android:name="androidx.media3.session.MediaSessionService" />
+                          <action android:name="android.intent.action.MEDIA_BUTTON" />
+                      </intent-filter>
+                  </service>
+              '''
+              xml = xml.replace("</application>", service + "\\n</application>", 1)
+              manifest.write_text(xml)
+          main = next((app / "src/main/java").rglob("MainActivity.java"), None)
+          if main is None:
+              raise SystemExit("Capacitor MainActivity.java was not generated")
+          main.write_text("""package com.sonicly.three;
+          import android.os.Bundle;
+          import com.getcapacitor.BridgeActivity;
+          public class MainActivity extends BridgeActivity {
+              @Override
+              public void onCreate(Bundle savedInstanceState) {
+                  registerPlugin(SoniclyPlaybackPlugin.class);
+                  super.onCreate(savedInstanceState);
+              }
+          }
+          """)
+          PY
+
       - name: Declare Android runtime and media playback permissions
         working-directory: independent-web
         run: |
