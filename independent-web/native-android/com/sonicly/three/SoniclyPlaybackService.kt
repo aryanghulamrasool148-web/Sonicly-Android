@@ -29,7 +29,10 @@ class SoniclyPlaybackService : MediaSessionService() {
                 sendBroadcast(Intent(ACTION_PROGRESS).setPackage(packageName)
                     .putExtra("position", active.currentPosition.coerceAtLeast(0L))
                     .putExtra("duration", active.duration.takeIf { it != C.TIME_UNSET }?.coerceAtLeast(0L) ?: 0L)
-                    .putExtra("playing", active.isPlaying))
+                    .putExtra("playing", active.isPlaying)
+            .putExtra("mediaId", active.currentMediaItem?.mediaId ?: "")
+            .putExtra("title", active.mediaMetadata.title?.toString() ?: "")
+            .putExtra("artist", active.mediaMetadata.artist?.toString() ?: ""))
             }
             progressHandler.postDelayed(this, 500L)
         }
@@ -53,6 +56,9 @@ class SoniclyPlaybackService : MediaSessionService() {
                     override fun onPlaybackStateChanged(playbackState: Int) {
                         broadcastProgress()
                     }
+                    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                        broadcastProgress()
+                    }
                 })
             }
         mediaSession = MediaSession.Builder(this, player!!).build()
@@ -66,16 +72,32 @@ class SoniclyPlaybackService : MediaSessionService() {
             ACTION_PLAY -> {
                 val url = intent.getStringExtra("url")
                 if (!url.isNullOrBlank()) {
-                    val metadata = MediaMetadata.Builder()
-                        .setTitle(intent.getStringExtra("title") ?: "Unknown title")
-                        .setArtist(intent.getStringExtra("artist") ?: "Unknown artist")
-                        .setAlbum("Sonicly 3.0")
-                        .apply {
-                            intent.getStringExtra("artwork")?.takeIf { it.isNotBlank() }?.let { setArtworkUri(Uri.parse(it)) }
+                    val urls = intent.getStringArrayListExtra("queueUrls")
+                    val titles = intent.getStringArrayListExtra("queueTitles")
+                    val artists = intent.getStringArrayListExtra("queueArtists")
+                    val artworks = intent.getStringArrayListExtra("queueArtwork")
+                    val items = if (!urls.isNullOrEmpty()) {
+                        urls.mapIndexed { index, itemUrl ->
+                            val metadata = MediaMetadata.Builder()
+                                .setTitle(titles?.getOrNull(index) ?: "Unknown title")
+                                .setArtist(artists?.getOrNull(index) ?: "Unknown artist")
+                                .setAlbum("Sonicly 3.0")
+                                .apply { artworks?.getOrNull(index)?.takeIf { it.isNotBlank() }?.let { setArtworkUri(Uri.parse(it)) } }
+                                .build()
+                            MediaItem.Builder().setMediaId("sonicly-track-$index")
+                                .setUri(Uri.parse(itemUrl)).setMediaMetadata(metadata).build()
                         }
-                        .build()
-                    val item = MediaItem.Builder().setUri(Uri.parse(url)).setMediaMetadata(metadata).build()
-                    player?.setMediaItem(item)
+                    } else {
+                        val metadata = MediaMetadata.Builder()
+                            .setTitle(intent.getStringExtra("title") ?: "Unknown title")
+                            .setArtist(intent.getStringExtra("artist") ?: "Unknown artist")
+                            .setAlbum("Sonicly 3.0")
+                            .apply { intent.getStringExtra("artwork")?.takeIf { it.isNotBlank() }?.let { setArtworkUri(Uri.parse(it)) } }
+                            .build()
+                        listOf(MediaItem.Builder().setUri(Uri.parse(url)).setMediaMetadata(metadata).build())
+                    }
+                    val startIndex = intent.getIntExtra("queueIndex", 0).coerceIn(0, (items.size - 1).coerceAtLeast(0))
+                    player?.setMediaItems(items, startIndex, 0L)
                     player?.prepare()
                     player?.play()
                 }
