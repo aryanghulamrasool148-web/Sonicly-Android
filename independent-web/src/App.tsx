@@ -489,7 +489,7 @@ async function loadMessages(friendId:string){
    if(artworkPath){const {data:link}=await supabase.storage.from('sonicly-v3-artwork').createSignedUrl(artworkPath,3600);displayArtwork=link?.signedUrl||displayArtwork;}
    const {error}=await supabase.from('sonicly_v3_track_metadata').upsert({owner_id:user.id,track_id:trackId,title:patch.title||null,artist:patch.artist||null,artwork_path:artworkPath,artwork_url:artworkPath?null:artworkUrl,updated_at:patch.updatedAt||new Date().toISOString(),version:1},{onConflict:'owner_id,track_id'});
    if(error)throw error;
-   setTrackEdits(old=>({...old,[trackId]:{...patch,artworkPath:artworkPath||undefined,artwork:displayArtwork,artworkPath:artworkPath||undefined}}));
+   setTrackEdits(old=>({...old,[trackId]:{...patch,artwork:displayArtwork,artworkPath:artworkPath||undefined}}));
   }catch(error){setNotice('Track details saved on this phone, but cloud sync failed: '+(error instanceof Error?error.message:'network error'))}
  }
  async function syncCloudLibrary(){
