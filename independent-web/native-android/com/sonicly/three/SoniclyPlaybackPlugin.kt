@@ -1,0 +1,97 @@
+package com.sonicly.three
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import androidx.core.content.ContextCompat
+import com.getcapacitor.JSObject
+import com.getcapacitor.Plugin
+import com.getcapacitor.PluginCall
+import com.getcapacitor.PluginMethod
+import com.getcapacitor.annotation.CapacitorPlugin
+
+@CapacitorPlugin(name = "SoniclyPlayback")
+class SoniclyPlaybackPlugin : Plugin() {
+    private var progressReceiver: BroadcastReceiver? = null
+
+    override fun load() {
+        super.load()
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                if (intent?.action != SoniclyPlaybackService.ACTION_PROGRESS) return
+                val data = JSObject()
+                data.put("position", intent.getLongExtra("position", 0L))
+                data.put("duration", intent.getLongExtra("duration", 0L))
+                data.put("playing", intent.getBooleanExtra("playing", false))
+                notifyListeners("playbackProgress", data)
+            }
+        }
+        progressReceiver = receiver
+        ContextCompat.registerReceiver(
+            context, receiver,
+            IntentFilter(SoniclyPlaybackService.ACTION_PROGRESS),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+    }
+
+    @PluginMethod
+    fun play(call: PluginCall) {
+        val url = call.getString("url")
+        if (url.isNullOrBlank() || !(url.startsWith("https://") || url.startsWith("http://") || url.startsWith("file://") || url.startsWith("content://"))) {
+            call.reject("The native player requires a valid HTTP, HTTPS, file, or content URI.")
+            return
+        }
+        val intent = Intent(context, SoniclyPlaybackService::class.java).apply {
+            action = SoniclyPlaybackService.ACTION_PLAY
+            putExtra("url", url)
+            putExtra("title", call.getString("title") ?: "Unknown title")
+            putExtra("artist", call.getString("artist") ?: "Unknown artist")
+            putExtra("artwork", call.getString("artwork") ?: "")
+        }
+        try {
+            ContextCompat.startForegroundService(context, intent)
+            call.resolve()
+        } catch (error: Exception) {
+            call.reject("Could not start native playback: ${error.message}", error)
+        }
+    }
+
+    @PluginMethod
+    fun pause(call: PluginCall) {
+        context.startService(Intent(context, SoniclyPlaybackService::class.java).setAction(SoniclyPlaybackService.ACTION_PAUSE))
+        call.resolve()
+    }
+
+    @PluginMethod
+    fun resume(call: PluginCall) {
+        context.startService(Intent(context, SoniclyPlaybackService::class.java).setAction(SoniclyPlaybackService.ACTION_RESUME))
+        call.resolve()
+    }
+
+    @PluginMethod
+    fun seekTo(call: PluginCall) {
+        val position = call.getLong("position")
+        if (position == null || position < 0L) {
+            call.reject("A non-negative position in milliseconds is required.")
+            return
+        }
+        context.startService(Intent(context, SoniclyPlaybackService::class.java)
+            .setAction(SoniclyPlaybackService.ACTION_SEEK).putExtra("position", position))
+        call.resolve()
+    }
+
+    @PluginMethod
+    fun stop(call: PluginCall) {
+        context.startService(Intent(context, SoniclyPlaybackService::class.java).setAction(SoniclyPlaybackService.ACTION_STOP))
+        call.resolve()
+    }
+
+    override fun handleOnDestroy() {
+        progressReceiver?.let {
+            try { context.unregisterReceiver(it) } catch (_: Exception) { }
+        }
+        progressReceiver = null
+        super.handleOnDestroy()
+    }
+}
