@@ -883,3 +883,8 @@ html body .full-player .full-player-tools button{
 .playlist-track-check{width:18px;height:18px;flex:0 0 18px;accent-color:var(--accent)}
 .playlist-reorder{font-size:16px;min-width:28px;padding:5px!important}
 .playlist-reorder:disabled{opacity:.25}
+
+
+.library-select-row{display:flex;align-items:center;gap:8px;min-width:0}
+.library-select-track{flex:1;min-width:0}
+.playlist-selection-toolbar select{max-width:190px;min-width:120px;padding:8px 10px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--text);font:inherit;font-size:12px}
