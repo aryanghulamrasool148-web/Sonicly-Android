@@ -13,6 +13,9 @@ import android.provider.MediaStore
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -71,6 +74,8 @@ class MainActivity : ComponentActivity() {
     private var bass by mutableStateOf<BassBoost?>(null)
     private var reverb by mutableStateOf<PresetReverb?>(null)
     private var eqAvailable by mutableStateOf(false)
+    private var playbackPosition by mutableStateOf(0L)
+    private var playbackDuration by mutableStateOf(0L)
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { if (it) scanMusic() }
 
@@ -93,6 +98,7 @@ class MainActivity : ComponentActivity() {
                     { favorites = favorites - it.id; saveCollections() }, { showAddToPlaylist = it },
                     { name -> createPlaylist(name) }, { name, track -> addToPlaylist(name, track) },
                     { name -> deletePlaylist(name) }, { queue, track -> playTrack(track, queue) },
+                    playbackPosition, playbackDuration, { position -> controller?.seekTo(position) },
                     eqAvailable, { band, level -> applyEqualizer(band, level) }, { strength -> applyBass(strength) }, { preset -> applyReverb(preset) }
                 )
             }
@@ -156,6 +162,13 @@ class MainActivity : ComponentActivity() {
                 val c = controllerFuture?.get() ?: return@addListener
                 controller = c
                 attachAudioEffects(c.audioSessionId)
+                lifecycleScope.launch {
+                    while (true) {
+                        playbackPosition = c.currentPosition.coerceAtLeast(0L)
+                        playbackDuration = c.duration.takeIf { it > 0L && it != androidx.media3.common.C.TIME_UNSET } ?: 0L
+                        delay(500)
+                    }
+                }
                 c.addListener(object : Player.Listener {
                     override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
                     override fun onMediaMetadataChanged(metadata: MediaMetadata) {
@@ -249,7 +262,7 @@ private fun SoniclyApp(
     onOpenPlayer: () -> Unit, onClosePlayer: () -> Unit, onCreatePlaylist: () -> Unit,
     onFavorite: (MusicTrack) -> Unit, onUnfavorite: (MusicTrack) -> Unit, onAdd: (MusicTrack) -> Unit,
     onCreate: (String) -> Unit, onAddToPlaylist: (String, MusicTrack) -> Unit, onDeletePlaylist: (String) -> Unit,
-    onPlayChosen: (List<MusicTrack>, MusicTrack) -> Unit, eqAvailable: Boolean,
+    onPlayChosen: (List<MusicTrack>, MusicTrack) -> Unit, position: Long, duration: Long, onSeek: (Long) -> Unit, eqAvailable: Boolean,
     onEqBand: (Int, Int) -> Unit, onBass: (Int) -> Unit, onReverb: (Short) -> Unit
 ) {
     var createDialog by remember { mutableStateOf(false) }
@@ -282,7 +295,7 @@ private fun SoniclyApp(
 
     Column(Modifier.fillMaxSize().background(Ink)) {
         if (fullPlayer) {
-            FullPlayer(title, artist, playing, onToggle, onPrevious, onNext, onClosePlayer, eqAvailable, onEqBand, onBass, onReverb)
+            FullPlayer(title, artist, playing, onToggle, onPrevious, onNext, onClosePlayer, position, duration, onSeek, eqAvailable, onEqBand, onBass, onReverb)
         } else {
             Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color(0xFF38254D), Ink))).padding(start = 22.dp, end = 22.dp, top = 20.dp, bottom = 16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -401,7 +414,7 @@ private fun TrackRow(track: MusicTrack, tab: String, favorite: Boolean, onPlay: 
 }
 
 @Composable
-private fun FullPlayer(title: String, artist: String, playing: Boolean, onToggle: () -> Unit, onPrevious: () -> Unit, onNext: () -> Unit, onClose: () -> Unit, eqAvailable: Boolean, onEqBand: (Int, Int) -> Unit, onBass: (Int) -> Unit, onReverb: (Short) -> Unit) {
+private fun FullPlayer(title: String, artist: String, playing: Boolean, onToggle: () -> Unit, onPrevious: () -> Unit, onNext: () -> Unit, onClose: () -> Unit, position: Long, duration: Long, onSeek: (Long) -> Unit, eqAvailable: Boolean, onEqBand: (Int, Int) -> Unit, onBass: (Int) -> Unit, onReverb: (Short) -> Unit) {
     var showEffects by remember { mutableStateOf(false) }
     val levels = remember { mutableStateListOf(0f, 0f, 0f, 0f, 0f) }
     var bassLevel by remember { mutableFloatStateOf(0f) }
@@ -440,17 +453,31 @@ private fun FullPlayer(title: String, artist: String, playing: Boolean, onToggle
         Spacer(Modifier.height(30.dp))
         Text(title, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(artist, color = Muted, fontSize = 15.sp)
-        Spacer(Modifier.height(28.dp))
+        Spacer(Modifier.height(18.dp))
+        Slider(value = if (duration > 0) position.coerceIn(0L, duration).toFloat() else 0f,
+            onValueChange = { if (duration > 0) onSeek(it.toLong()) }, valueRange = 0f..duration.coerceAtLeast(1L).toFloat(), enabled = duration > 0)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(formatTime(position), color = Muted, fontSize = 11.sp)
+            Text(formatTime(duration), color = Muted, fontSize = 11.sp)
+        }
+        Spacer(Modifier.height(12.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { onSeek((position - 10000L).coerceAtLeast(0L)) }) { Icon(Icons.Default.Replay10, "Back 10 seconds", tint = Color.White) }
             IconButton(onClick = onPrevious) { Icon(Icons.Default.SkipPrevious, "Previous", tint = Color.White, modifier = Modifier.size(38.dp)) }
             FilledIconButton(onClick = onToggle, modifier = Modifier.size(68.dp), colors = IconButtonDefaults.filledIconButtonColors(containerColor = Purple, contentColor = Ink)) {
                 Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, "Play or pause", modifier = Modifier.size(38.dp))
             }
             IconButton(onClick = onNext) { Icon(Icons.Default.SkipNext, "Next", tint = Color.White, modifier = Modifier.size(38.dp)) }
+            IconButton(onClick = { onSeek((position + 10000L).coerceAtMost(duration)) }) { Icon(Icons.Default.Forward10, "Forward 10 seconds", tint = Color.White) }
         }
         Spacer(Modifier.weight(1f))
         Text("Playback controls", color = Muted, fontSize = 12.sp)
     }
+}
+
+private fun formatTime(milliseconds: Long): String {
+    val total = (milliseconds / 1000L).coerceAtLeast(0L)
+    return "%d:%02d".format(total / 60L, total % 60L)
 }
 
 @Composable
