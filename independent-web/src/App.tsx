@@ -53,7 +53,7 @@ export default function App(){
  const [page,setPage]=useState('home'),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false),[homeMode,setHomeMode]=useState<'online'|'offline'>(()=>{try{return localStorage.getItem('sonicly-guest-mode')==='true'?'offline':'online'}catch{return 'online'}}),[scanningPhone,setScanningPhone]=useState(false);
  const [themeMode,setThemeMode]=useState<ThemeMode>(()=>{try{return (localStorage.getItem('sonicly-theme-mode') as ThemeMode)||'system'}catch{return 'system'}}),[accentColor,setAccentColor]=useState(()=>{try{return localStorage.getItem('sonicly-accent')||'#c8f169'}catch{return '#c8f169'}}),[uiScale,setUiScale]=useState(()=>{try{return Number(localStorage.getItem('sonicly-ui-scale')||'1')}catch{return 1}}),[showAllColors,setShowAllColors]=useState(false);
  const [cloudSyncBusy,setCloudSyncBusy]=useState(false),[cloudSyncReady,setCloudSyncReady]=useState(false),[cloudBackupCount,setCloudBackupCount]=useState(0),[latestBackupAt,setLatestBackupAt]=useState(''),[syncConflictCount,setSyncConflictCount]=useState(0);
- const [profile,setProfile]=useState<any>(null),[avatarUrl,setAvatarUrl]=useState(''),[tracks,setTracks]=useState<Track[]>([]),[playlists,setPlaylists]=useState<Playlist[]>(()=>{try{return JSON.parse(localStorage.getItem('sonicly-local-playlists')||'[]').filter((p:Playlist)=>!p.owner_id)}catch{return []}}),[trackEdits,setTrackEdits]=useState<Record<string,{title?:string;artist?:string;artwork?:string;updatedAt?:string}>>(()=>{try{return JSON.parse(localStorage.getItem('sonicly-track-edits')||'{}')}catch{return {}}}),[editingTrack,setEditingTrack]=useState<Track|null>(null),[editTrackTitle,setEditTrackTitle]=useState(''),[editTrackArtist,setEditTrackArtist]=useState(''),[editTrackArtwork,setEditTrackArtwork]=useState('');
+ const [profile,setProfile]=useState<any>(null),[avatarUrl,setAvatarUrl]=useState(''),[tracks,setTracks]=useState<Track[]>([]),[playlists,setPlaylists]=useState<Playlist[]>(()=>{try{return JSON.parse(localStorage.getItem('sonicly-local-playlists')||'[]').filter((p:Playlist)=>!p.owner_id)}catch{return []}}),[trackEdits,setTrackEdits]=useState<Record<string,{title?:string;artist?:string;artwork?:string;artworkPath?:string;updatedAt?:string}>>(()=>{try{return JSON.parse(localStorage.getItem('sonicly-track-edits')||'{}')}catch{return {}}}),[editingTrack,setEditingTrack]=useState<Track|null>(null),[editTrackTitle,setEditTrackTitle]=useState(''),[editTrackArtist,setEditTrackArtist]=useState(''),[editTrackArtwork,setEditTrackArtwork]=useState('');
  const [current,setCurrent]=useState<Track|null>(null),[playing,setPlaying]=useState(false),[time,setTime]=useState(0),[duration,setDuration]=useState(0);
  const [playlistSelectionMode,setPlaylistSelectionMode]=useState(false),[selectedPlaylistTrackIds,setSelectedPlaylistTrackIds]=useState<string[]>([]),playlistLongPressTimer=useRef<number|null>(null),longPressTriggered=useRef(false);
  const [librarySelectionMode,setLibrarySelectionMode]=useState(false),[selectedLibraryTrackIds,setSelectedLibraryTrackIds]=useState<string[]>([]),[libraryTargetPlaylistId,setLibraryTargetPlaylistId]=useState('');
@@ -475,10 +475,10 @@ async function loadMessages(friendId:string){
  function openLyricSource(provider:string){if(!lyricTrack)return;window.open(lyricSearchUrl(lyricTrack.title,lyricTrack.artist,provider),'_blank','noopener,noreferrer')}
  function openLyrics(track:{id?:string;title:string;artist:string}){setLyricTrack(track);setLyricDraft(track.id?savedLyrics[track.id]?.text||'':'');setLyricImportName('')}
 
- async function saveTrackMetadata(trackId:string, patch:{title?:string;artist?:string;artwork?:string;updatedAt?:string}){
+ async function saveTrackMetadata(trackId:string, patch:{title?:string;artist?:string;artwork?:string;artworkPath?:string;updatedAt?:string}){
   if(!user?.id||guestMode)return;
   try{
-   let artworkPath:string|null=null,artworkUrl:string|null=null;
+   let artworkPath:string|null=patch.artworkPath||null,artworkUrl:string|null=null;
    if(patch.artwork?.startsWith('data:image/')){
     const blob=await (await fetch(patch.artwork)).blob();
     const ext=blob.type==='image/png'?'png':blob.type==='image/jpeg'?'jpg':'webp';
@@ -486,8 +486,10 @@ async function loadMessages(friendId:string){
     const {error:uploadError}=await supabase.storage.from('sonicly-v3-artwork').upload(artworkPath,blob,{upsert:true,contentType:blob.type||'image/webp'});
     if(uploadError)throw uploadError;
    }else if(patch.artwork?.startsWith('https://')||patch.artwork?.startsWith('http://'))artworkUrl=patch.artwork;
+   if(artworkPath){const {data:link}=await supabase.storage.from('sonicly-v3-artwork').createSignedUrl(artworkPath,3600);artworkUrl=link?.signedUrl||artworkUrl;}
    const {error}=await supabase.from('sonicly_v3_track_metadata').upsert({owner_id:user.id,track_id:trackId,title:patch.title||null,artist:patch.artist||null,artwork_path:artworkPath,artwork_url:artworkUrl,updated_at:patch.updatedAt||new Date().toISOString(),version:1},{onConflict:'owner_id,track_id'});
    if(error)throw error;
+   setTrackEdits(old=>({...old,[trackId]:{...patch,artworkPath:artworkPath||undefined,artwork:artworkUrl||patch.artwork}}));
   }catch(error){setNotice('Track details saved on this phone, but cloud sync failed: '+(error instanceof Error?error.message:'network error'))}
  }
  async function syncCloudLibrary(){
@@ -519,10 +521,10 @@ async function loadMessages(friendId:string){
     const local=mergedMeta[row.track_id];
     let cloudArtwork=row.artwork_url||undefined;
     if(row.artwork_path){const {data:link}=await supabase.storage.from('sonicly-v3-artwork').createSignedUrl(row.artwork_path,3600);cloudArtwork=link?.signedUrl||cloudArtwork}
-    const cloud={title:row.title||undefined,artist:row.artist||undefined,artwork:cloudArtwork,updatedAt:row.updated_at};
+    const cloud={title:row.title||undefined,artist:row.artist||undefined,artwork:cloudArtwork,artworkPath:row.artwork_path||undefined,updatedAt:row.updated_at};
     if(!local){mergedMeta[row.track_id]=cloud;continue}
-    const localPayload={title:local.title,artist:local.artist,artwork:local.artwork?.startsWith('data:')?'[local artwork]':local.artwork};
-    const cloudPayload={title:cloud.title,artist:cloud.artist,artwork:cloudArtwork};
+    const localPayload={title:local.title,artist:local.artist,artwork:local.artworkPath?'[cloud artwork]':(local.artwork?.startsWith('data:')?'[local artwork]':local.artwork),artworkPath:local.artworkPath};
+    const cloudPayload={title:cloud.title,artist:cloud.artist,artwork:row.artwork_path?'[cloud artwork]':cloudArtwork,artworkPath:cloud.artworkPath};
     if(JSON.stringify(localPayload)===JSON.stringify(cloudPayload))continue;
     const localAt=Date.parse(local.updatedAt||'1970-01-01T00:00:00Z'),cloudAt=Date.parse(cloud.updatedAt||'1970-01-01T00:00:00Z');
     await supabase.from('sonicly_v3_sync_conflicts').upsert({user_id:user.id,entity_type:'track_metadata',entity_id:row.track_id,local_data:localPayload,cloud_data:cloudPayload,local_updated_at:new Date(localAt).toISOString(),cloud_updated_at:new Date(cloudAt).toISOString(),resolution:'newest_wins'},{onConflict:'user_id,entity_type,entity_id,local_updated_at,cloud_updated_at',ignoreDuplicates:true});
@@ -607,6 +609,8 @@ async function loadMessages(friendId:string){
  useEffect(()=>{try{localStorage.setItem('sonicly-recently-added',JSON.stringify(recentlyAddedIds))}catch{}},[recentlyAddedIds]);
  useEffect(()=>{try{localStorage.setItem('sonicly-play-counts',JSON.stringify(playCounts))}catch{}},[playCounts]);
  useEffect(()=>{if(user?.id&&!guestMode){setCloudSyncReady(false);void syncCloudLibrary()}else{setCloudSyncReady(false)}},[user?.id,guestMode]);
+ useEffect(()=>{if(!user?.id||guestMode)return;const channel=supabase.channel('sonicly-v3-library-sync-'+user.id).on('postgres_changes',{event:'*',schema:'public',table:'sonicly_v3_track_lyrics',filter:'owner_id=eq.'+user.id},()=>void syncCloudLibrary()).on('postgres_changes',{event:'*',schema:'public',table:'sonicly_v3_track_metadata',filter:'owner_id=eq.'+user.id},()=>void syncCloudLibrary()).subscribe();return()=>{void supabase.removeChannel(channel)}},[user?.id,guestMode]);
+
  useEffect(()=>{try{localStorage.setItem('sonicly-track-edits',JSON.stringify(trackEdits))}catch{setNotice('Track edits could not be saved. Device storage may be full.')}},[trackEdits]);
  useEffect(()=>{if(!playing||!timerArmed||timerRemaining<=0)return;const id=window.setInterval(()=>setTimerRemaining(v=>Math.max(0,v-1)),1000);return()=>window.clearInterval(id)},[playing,timerArmed,timerRemaining>0]);
  useEffect(()=>{if(timerArmed&&timerRemaining===0&&(audio.current||nativePlaybackActive.current)){if(nativePlaybackActive.current)void SoniclyPlayback.pause();else audio.current?.pause();setPlaying(false);setTimerArmed(false);setNotice('Sleep timer finished. Playback stopped.')}},[timerRemaining,timerArmed]);
