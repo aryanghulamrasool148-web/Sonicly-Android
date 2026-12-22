@@ -422,7 +422,7 @@ private fun SoniclyApp(
     }
 
     if (!fullPlayer && tab == "Social") {
-        SoniclySocialCenter(cloudToken, cloudEmail)
+        SoniclySocialCenter(cloudToken, cloudEmail, { onTab("Home") }, { showCloudDialog = true })
     } else {
     Column(Modifier.fillMaxSize().background(Ink)) {
         if (fullPlayer) {
