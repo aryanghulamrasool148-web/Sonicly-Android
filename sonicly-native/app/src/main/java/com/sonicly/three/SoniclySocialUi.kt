@@ -60,6 +60,8 @@ internal fun SoniclySocialCenter(token: String, email: String, onBack: () -> Uni
     var searchResults by remember { mutableStateOf(JSONArray()) }
     var friends by remember { mutableStateOf(JSONArray()) }
     var groups by remember { mutableStateOf(JSONArray()) }
+    var sharedPlaylists by remember { mutableStateOf(JSONArray()) }
+    var playlistInviteCode by remember { mutableStateOf("") }
     var activeFriend by remember { mutableStateOf<JSONObject?>(null) }
     var activeGroup by remember { mutableStateOf<JSONObject?>(null) }
     var messages by remember { mutableStateOf(JSONArray()) }
@@ -184,6 +186,7 @@ internal fun SoniclySocialCenter(token: String, email: String, onBack: () -> Uni
                 if (!wallpaperPath.isNullOrBlank()) wallpaperBitmap = loadSocialImage(SoniclySocial.signedMediaUrl(token, "sonicly-wallpapers", wallpaperPath))
                 friends = SoniclySocial.friends(token)
                 groups = SoniclySocial.groups(token)
+                sharedPlaylists = SoniclySocial.cloudPlaylists(token)
                 status = "Signed in as $email"
             }
         }
@@ -293,6 +296,21 @@ internal fun SoniclySocialCenter(token: String, email: String, onBack: () -> Uni
                             if (inviteCode.isNotBlank()) Text("Your code: $inviteCode", color = SocialPurple, fontWeight = FontWeight.Bold)
                             OutlinedTextField(redeemCode, { redeemCode = it }, label = { Text("Enter friend's invite code") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                             OutlinedButton(enabled = !busy && redeemCode.isNotBlank(), onClick = { runTask { status = SoniclySocial.redeemFriendInvite(token, redeemCode); redeemCode = ""; friends = SoniclySocial.friends(token) } }) { Text("Accept invite") }
+                        }
+                    }
+                    item {
+                        SocialCard("Shared playlists") {
+                            OutlinedTextField(playlistInviteCode, { playlistInviteCode = it }, label = { Text("Playlist invite code") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                            Button(enabled = !busy && playlistInviteCode.isNotBlank(), onClick = { runTask {
+                                status = SoniclySocial.redeemPlaylistInvite(token, playlistInviteCode)
+                                playlistInviteCode = ""
+                                sharedPlaylists = SoniclySocial.cloudPlaylists(token)
+                            } }) { Text("Join shared playlist") }
+                            for (i in 0 until sharedPlaylists.length()) {
+                                val playlist = sharedPlaylists.optJSONObject(i) ?: continue
+                                Text(playlist.optString("name") + if (playlist.optBoolean("is_shared")) "  ·  Shared" else "", color = Color.White, modifier = Modifier.padding(vertical = 4.dp))
+                            }
+                            if (sharedPlaylists.length() == 0) Text("No cloud playlists yet. Share one from your Playlists tab.", color = SocialMuted)
                         }
                     }
                     item {
