@@ -26,7 +26,7 @@ private val SocialPurple = Color(0xFFB99BFF)
 private val SocialMuted = Color(0xFFAAA2B5)
 
 @Composable
-internal fun SoniclySocialCenter(token: String, email: String) {
+internal fun SoniclySocialCenter(token: String, email: String, onBack: () -> Unit, onOpenCloud: () -> Unit) {
     val scope = rememberCoroutineScope()
     var displayName by remember { mutableStateOf("") }
     var myUserId by remember { mutableStateOf("") }
@@ -74,10 +74,10 @@ internal fun SoniclySocialCenter(token: String, email: String) {
     Column(Modifier.fillMaxSize().background(SocialInk).padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Sonicly Social", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                Row(verticalAlignment = Alignment.CenterVertically) { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back", tint = SocialPurple) }; Text("Sonicly Social", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold) }
                 Text("Friends, messages and shared listening", color = SocialMuted, fontSize = 12.sp)
             }
-            if (busy) CircularProgressIndicator(Modifier.size(24.dp), color = SocialPurple, strokeWidth = 2.dp)
+            IconButton(onClick = onOpenCloud) { Icon(Icons.Default.Cloud, "Sonicly Cloud", tint = SocialPurple) }; if (busy) CircularProgressIndicator(Modifier.size(24.dp), color = SocialPurple, strokeWidth = 2.dp)
         }
         Spacer(Modifier.height(8.dp))
         Text(status, color = SocialPurple, fontSize = 12.sp)
