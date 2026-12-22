@@ -18,6 +18,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -433,6 +434,9 @@ private fun SoniclyApp(
     var createDialog by remember { mutableStateOf(false) }
     var playlistName by remember { mutableStateOf("") }
     var addDialogTrack by remember { mutableStateOf<MusicTrack?>(null) }
+    var selectionMode by remember { mutableStateOf(false) }
+    var selectedTrackIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var showSelectedAddDialog by remember { mutableStateOf(false) }
     var showCloudDialog by remember { mutableStateOf(false) }
     var cloudEmailInput by remember { mutableStateOf(cloudEmail) }
     var cloudPasswordInput by remember { mutableStateOf("") }
@@ -469,6 +473,14 @@ private fun SoniclyApp(
             text = { OutlinedTextField(value = playlistName, onValueChange = { playlistName = it }, label = { Text("Playlist name") }, singleLine = true) },
             confirmButton = { TextButton(onClick = { onCreate(playlistName); playlistName = ""; createDialog = false }) { Text("Create") } },
             dismissButton = { TextButton(onClick = { createDialog = false }) { Text("Cancel") } })
+    }
+    if (showSelectedAddDialog) {
+        AlertDialog(onDismissRequest = { showSelectedAddDialog = false }, title = { Text("Add selected songs") },
+            text = { Column { if (playlists.isEmpty()) Text("Create a playlist first.") else playlists.keys.forEach { name -> TextButton(onClick = {
+                selectedTrackIds.mapNotNull { id -> tracks.firstOrNull { it.id == id } }.forEach { onAddToPlaylist(name, it) }
+                selectedTrackIds = emptySet(); selectionMode = false; showSelectedAddDialog = false
+            }) { Text(name) } } } },
+            confirmButton = { TextButton(onClick = { showSelectedAddDialog = false }) { Text("Close") } })
     }
     if (addDialogTrack != null) {
         AlertDialog(onDismissRequest = { addDialogTrack = null }, title = { Text("Add to playlist") },
@@ -547,11 +559,20 @@ private fun SoniclyApp(
                         TextButton(onClick = { onSelectedPlaylist(null) }) { Icon(Icons.Default.ArrowBack, null); Text("All playlists") }
                     }
                 }
+                if (selectionMode) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(selectedTrackIds.size.toString() + " selected", color = Purple, modifier = Modifier.weight(1f))
+                        TextButton(enabled = selectedTrackIds.isNotEmpty() && playlists.isNotEmpty(), onClick = { showSelectedAddDialog = true }) { Text("Add to playlist") }
+                        TextButton(onClick = { selectionMode = false; selectedTrackIds = emptySet() }) { Text("Cancel") }
+                    }
+                }
                 LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     items(shown, key = { it.id }) { track ->
-                        TrackRow(track, tab, favorites.contains(track.id), { onPlayChosen(shown, track) }, 
+                        TrackRow(track, tab, favorites.contains(track.id), selectionMode, selectedTrackIds.contains(track.id),
+                            { if (selectionMode) selectedTrackIds = if (track.id in selectedTrackIds) selectedTrackIds - track.id else selectedTrackIds + track.id else onPlayChosen(shown, track) },
                             { if (favorites.contains(track.id)) onUnfavorite(track) else onFavorite(track) },
-                            { addDialogTrack = track })
+                            { addDialogTrack = track },
+                            { if (!selectionMode) { selectionMode = true; selectedTrackIds = setOf(track.id) } else selectedTrackIds = if (track.id in selectedTrackIds) selectedTrackIds - track.id else selectedTrackIds + track.id })
                     }
                     if (shown.isEmpty()) item {
                         EmptyState(if (tracks.isEmpty()) "Your music will appear here" else "Nothing here yet",
@@ -587,8 +608,8 @@ private fun SoniclyApp(
 }
 
 @Composable
-private fun TrackRow(track: MusicTrack, tab: String, favorite: Boolean, onPlay: () -> Unit, onFavorite: () -> Unit, onAdd: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp)).background(Panel).clickable { onPlay() }.padding(11.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun TrackRow(track: MusicTrack, tab: String, favorite: Boolean, selectionMode: Boolean, selected: Boolean, onPlay: () -> Unit, onFavorite: () -> Unit, onAdd: () -> Unit, onLongPress: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp)).background(Panel).combinedClickable(onClick = onPlay, onLongClick = onLongPress).padding(11.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(47.dp).clip(RoundedCornerShape(12.dp)).background(Brush.linearGradient(listOf(Color(0xFF7556A7), Color(0xFF30283D)))), contentAlignment = Alignment.Center) {
             Icon(if (tab == "Albums") Icons.Default.Album else if (tab == "Artists") Icons.Default.Person else Icons.Default.MusicNote, null, tint = Color.White)
         }
@@ -597,8 +618,12 @@ private fun TrackRow(track: MusicTrack, tab: String, favorite: Boolean, onPlay: 
             Text(if (tab == "Albums") track.album else if (tab == "Artists") track.artist else track.title, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(if (tab == "Albums") track.artist else if (tab == "Artists") "Artist" else track.artist, color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        IconButton(onClick = onFavorite) { Icon(if (favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder, "Favorite", tint = if (favorite) Purple else Muted) }
-        IconButton(onClick = onAdd) { Icon(Icons.Default.MoreVert, "More options", tint = Muted) }
+        if (selectionMode) {
+            Checkbox(checked = selected, onCheckedChange = { onLongPress() })
+        } else {
+            IconButton(onClick = onFavorite) { Icon(if (favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder, "Favorite", tint = if (favorite) Purple else Muted) }
+            IconButton(onClick = onAdd) { Icon(Icons.Default.MoreVert, "More options", tint = Muted) }
+        }
     }
 }
 
