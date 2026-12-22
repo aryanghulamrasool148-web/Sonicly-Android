@@ -9,6 +9,7 @@ on:
   push:
     branches:
       - sonicly-3-native
+      - sonicly-3-release
     paths:
       - 'sonicly-native/**'
       - '.github/workflows/build-sonicly-native.yml'
