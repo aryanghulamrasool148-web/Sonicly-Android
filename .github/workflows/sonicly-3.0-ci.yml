@@ -115,18 +115,20 @@ jobs:
           import re
           manifest = Path("android/app/src/main/AndroidManifest.xml")
           xml = manifest.read_text()
-          permissions = (
-              "android.permission.CAMERA",
-              "android.permission.RECORD_AUDIO",
-              "android.permission.MODIFY_AUDIO_SETTINGS",
-              "android.permission.POST_NOTIFICATIONS",
-              "android.permission.FOREGROUND_SERVICE",
-              "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
-              "android.permission.WAKE_LOCK",
+          permission_entries = (
+              ("android.permission.READ_EXTERNAL_STORAGE", ' android:maxSdkVersion="32"'),
+              ("android.permission.READ_MEDIA_AUDIO", ""),
+              ("android.permission.CAMERA", ""),
+              ("android.permission.RECORD_AUDIO", ""),
+              ("android.permission.MODIFY_AUDIO_SETTINGS", ""),
+              ("android.permission.POST_NOTIFICATIONS", ""),
+              ("android.permission.FOREGROUND_SERVICE", ""),
+              ("android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK", ""),
+              ("android.permission.WAKE_LOCK", ""),
           )
           additions = "".join(
-              '    <uses-permission android:name="' + permission + '" />' + chr(10)
-              for permission in permissions
+              '    <uses-permission android:name="' + permission + '"' + attributes + ' />' + chr(10)
+              for permission, attributes in permission_entries
               if 'android:name="' + permission + '"' not in xml
           )
           if additions:
