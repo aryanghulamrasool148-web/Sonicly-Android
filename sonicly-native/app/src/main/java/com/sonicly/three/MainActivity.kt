@@ -105,7 +105,7 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(colorScheme = darkColorScheme(background = Ink, surface = Panel, primary = Purple, onBackground = Color.White, onSurface = Color.White)) {
                 SoniclyApp(
                     tracks, query, { query = it }, tab, { tab = it }, selectedPlaylist, { selectedPlaylist = it },
-                    currentTitle, currentArtist, currentTrackId, currentChapters, { addChapter(it) }, { controller?.seekTo(it) }, playing, favorites, playlists, recentlyPlayed, queueIds, showFullPlayer,
+                    currentTitle, currentArtist, playing, currentTrackId, currentChapters, { addChapter(it) }, { controller?.seekTo(it) }, favorites, playlists, recentlyPlayed, queueIds, showFullPlayer,
                     { playTrack(it) }, { togglePlayback() }, { controller?.seekToPreviousMediaItem() },
                     { controller?.seekToNextMediaItem() }, { scanMusic() }, { showFullPlayer = true },
                     { showFullPlayer = false }, { showCreatePlaylist = true }, { favorites = favorites + it.id; saveCollections() },
