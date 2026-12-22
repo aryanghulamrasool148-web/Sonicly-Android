@@ -1,6 +1,9 @@
 package com.sonicly.three
 
 import android.content.Intent
+import android.media.audiofx.BassBoost
+import android.media.audiofx.Equalizer
+import android.media.audiofx.PresetReverb
 import android.net.Uri
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -15,6 +18,9 @@ import java.util.concurrent.TimeUnit
 class SoniclyPlaybackService : MediaSessionService() {
     private var player: ExoPlayer? = null
     private var mediaSession: MediaSession? = null
+    private var equalizer: Equalizer? = null
+    private var bassBoost: BassBoost? = null
+    private var presetReverb: PresetReverb? = null
     private val progressHandler by lazy { android.os.Handler(mainLooper) }
     private val progressTask = object : Runnable {
         override fun run() {
@@ -77,12 +83,64 @@ class SoniclyPlaybackService : MediaSessionService() {
             ACTION_PAUSE -> player?.pause()
             ACTION_RESUME -> player?.play()
             ACTION_SEEK -> player?.seekTo(intent.getLongExtra("position", 0L).coerceAtLeast(0L))
+            ACTION_EFFECTS -> applyAudioEffects(intent.getFloatArrayExtra("values") ?: FloatArray(5), intent.getBooleanExtra("bassBoost", false), intent.getStringExtra("reverb") ?: "Off")
             ACTION_STOP -> {
                 player?.stop()
                 stopSelf()
             }
         }
         return super.onStartCommand(intent, flags, startId)
+    }
+
+
+    private fun applyAudioEffects(values: FloatArray, boost: Boolean, reverb: String) {
+        val sessionId = player?.audioSessionId ?: C.AUDIO_SESSION_ID_UNSET
+        if (sessionId == C.AUDIO_SESSION_ID_UNSET) return
+        releaseAudioEffects()
+        try {
+            val eq = Equalizer(0, sessionId)
+            val range = eq.bandLevelRange
+            val targetFrequencies = floatArrayOf(60f, 250f, 1000f, 4000f, 10000f)
+            for (band in 0 until eq.numberOfBands.toInt()) {
+                val centerHz = eq.getCenterFreq(band.toShort()).toFloat() / 1000f
+                val nearest = targetFrequencies.indices.minByOrNull { kotlin.math.abs(targetFrequencies[it] - centerHz) } ?: 0
+                val requested = ((values.getOrNull(nearest) ?: 0f) * 100f).toInt()
+                val clamped = requested.coerceIn(range[0].toInt(), range[1].toInt())
+                eq.setBandLevel(band.toShort(), clamped.toShort())
+            }
+            eq.enabled = true
+            equalizer = eq
+        } catch (_: Exception) { equalizer = null }
+        try {
+            val bass = BassBoost(0, sessionId)
+            bass.setStrength(if (boost) 850.toShort() else 0.toShort())
+            bass.enabled = boost
+            bassBoost = bass
+        } catch (_: Exception) { bassBoost = null }
+        try {
+            val effect = PresetReverb(0, sessionId)
+            val preset = when (reverb) {
+                "Small Room" -> PresetReverb.PRESET_SMALLROOM
+                "Room" -> PresetReverb.PRESET_MEDIUMROOM
+                "Large Room" -> PresetReverb.PRESET_LARGEROOM
+                "Hall" -> PresetReverb.PRESET_MEDIUMHALL
+                "Cathedral" -> PresetReverb.PRESET_LARGEHALL
+                "Plate" -> PresetReverb.PRESET_PLATE
+                else -> PresetReverb.PRESET_NONE
+            }
+            effect.preset = preset
+            effect.enabled = reverb != "Off"
+            presetReverb = effect
+        } catch (_: Exception) { presetReverb = null }
+    }
+
+    private fun releaseAudioEffects() {
+        try { equalizer?.release() } catch (_: Exception) { }
+        try { bassBoost?.release() } catch (_: Exception) { }
+        try { presetReverb?.release() } catch (_: Exception) { }
+        equalizer = null
+        bassBoost = null
+        presetReverb = null
     }
 
     private fun broadcastProgress() {
@@ -95,6 +153,7 @@ class SoniclyPlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         progressHandler.removeCallbacks(progressTask)
+        releaseAudioEffects()
         mediaSession?.run {
             this@SoniclyPlaybackService.player?.release()
             release()
@@ -109,6 +168,7 @@ class SoniclyPlaybackService : MediaSessionService() {
         const val ACTION_PAUSE = "com.sonicly.three.action.PAUSE"
         const val ACTION_RESUME = "com.sonicly.three.action.RESUME"
         const val ACTION_SEEK = "com.sonicly.three.action.SEEK"
+        const val ACTION_EFFECTS = "com.sonicly.three.action.EFFECTS"
         const val ACTION_STOP = "com.sonicly.three.action.STOP"
         const val ACTION_PROGRESS = "com.sonicly.three.action.PROGRESS"
     }
