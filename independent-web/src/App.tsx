@@ -366,11 +366,11 @@ async function loadMessages(friendId:string){
   audioRetry.current=null;setCurrentPlaylistId(playlistId||null);setCurrent(track);setPlaying(false);setTime(resumePosition);setDuration(track.duration||0);setLoopChapter(null);
   if(!el)return;
   el.pause();
-  if(Capacitor.isNativePlatform()&&(!!track.nativeUri||/^https?:\\/\\//i.test(track.url)||/^content:\\/\\//i.test(track.url)||/^file:\\/\\//i.test(track.url))){
+  if(Capacitor.isNativePlatform()&&(!!track.nativeUri||/^https?:\/\//i.test(track.url)||/^content:\/\//i.test(track.url)||/^file:\/\//i.test(track.url))){
    nativePlaybackActive.current=true;
    const playlist=playlistId?playlists.find(p=>p.id===playlistId):null;
    const sourceList=queue.length?[track,...queue]:(playlist?getPlaylistTracks(playlist):tracks);
-   const nativeItems=[...new Map([track,...sourceList].filter(item=>!!item.nativeUri||/^https?:\\/\\//i.test(item.url)||/^content:\\/\\//i.test(item.url)||/^file:\\/\\//i.test(item.url)).map(item=>[item.id,item])).values()];
+   const nativeItems=[...new Map([track,...sourceList].filter(item=>!!item.nativeUri||/^https?:\/\//i.test(item.url)||/^content:\/\//i.test(item.url)||/^file:\/\//i.test(item.url)).map(item=>[item.id,item])).values()];
    const queueIndex=Math.max(0,nativeItems.findIndex(item=>item.id===track.id));
    const nativeUrl=track.nativeUri||track.url;
    void SoniclyPlayback.play({url:nativeUrl,title:track.title,artist:track.artist,artwork:track.artwork,queueIds:nativeItems.map(item=>item.id),queueUrls:nativeItems.map(item=>item.nativeUri||item.url),queueTitles:nativeItems.map(item=>item.title),queueArtists:nativeItems.map(item=>item.artist),queueArtwork:nativeItems.map(item=>item.artwork||''),queueIndex}).then(()=>{
