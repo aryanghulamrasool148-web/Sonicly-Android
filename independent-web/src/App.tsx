@@ -478,7 +478,7 @@ async function loadMessages(friendId:string){
  async function saveTrackMetadata(trackId:string, patch:{title?:string;artist?:string;artwork?:string;artworkPath?:string;updatedAt?:string}){
   if(!user?.id||guestMode)return;
   try{
-   let artworkPath:string|null=patch.artworkPath||null,artworkUrl:string|null=null;
+   let artworkPath:string|null=patch.artworkPath||null,artworkUrl:string|null=null,displayArtwork=patch.artwork;
    if(patch.artwork?.startsWith('data:image/')){
     const blob=await (await fetch(patch.artwork)).blob();
     const ext=blob.type==='image/png'?'png':blob.type==='image/jpeg'?'jpg':'webp';
@@ -486,10 +486,10 @@ async function loadMessages(friendId:string){
     const {error:uploadError}=await supabase.storage.from('sonicly-v3-artwork').upload(artworkPath,blob,{upsert:true,contentType:blob.type||'image/webp'});
     if(uploadError)throw uploadError;
    }else if(patch.artwork?.startsWith('https://')||patch.artwork?.startsWith('http://'))artworkUrl=patch.artwork;
-   if(artworkPath){const {data:link}=await supabase.storage.from('sonicly-v3-artwork').createSignedUrl(artworkPath,3600);artworkUrl=link?.signedUrl||artworkUrl;}
-   const {error}=await supabase.from('sonicly_v3_track_metadata').upsert({owner_id:user.id,track_id:trackId,title:patch.title||null,artist:patch.artist||null,artwork_path:artworkPath,artwork_url:artworkUrl,updated_at:patch.updatedAt||new Date().toISOString(),version:1},{onConflict:'owner_id,track_id'});
+   if(artworkPath){const {data:link}=await supabase.storage.from('sonicly-v3-artwork').createSignedUrl(artworkPath,3600);displayArtwork=link?.signedUrl||displayArtwork;}
+   const {error}=await supabase.from('sonicly_v3_track_metadata').upsert({owner_id:user.id,track_id:trackId,title:patch.title||null,artist:patch.artist||null,artwork_path:artworkPath,artwork_url:artworkPath?null:artworkUrl,updated_at:patch.updatedAt||new Date().toISOString(),version:1},{onConflict:'owner_id,track_id'});
    if(error)throw error;
-   setTrackEdits(old=>({...old,[trackId]:{...patch,artworkPath:artworkPath||undefined,artwork:artworkUrl||patch.artwork}}));
+   setTrackEdits(old=>({...old,[trackId]:{...patch,artworkPath:artworkPath||undefined,artwork:displayArtwork,artworkPath:artworkPath||undefined}}));
   }catch(error){setNotice('Track details saved on this phone, but cloud sync failed: '+(error instanceof Error?error.message:'network error'))}
  }
  async function syncCloudLibrary(){
@@ -589,7 +589,7 @@ async function loadMessages(friendId:string){
    if(backup.appearance){setThemeMode(backup.appearance.themeMode||'system');setAccentColor(backup.appearance.accentColor||'#c8f169');setUiScale(Number(backup.appearance.uiScale)||1)}
    setChapters(Object.fromEntries((backup.chapters||[]).map((x:any)=>[x.track_id,x.chapters||[]])));
    setNotice('Latest cloud backup restored. Existing local music files were kept; restore does not overwrite or remove your audio files.');
-   await syncCloudLibrary();
+   await syncCloudLibrary();await loadAccount();
   }catch(error){setNotice('Restore failed: '+(error instanceof Error?error.message:'network error'))}
   finally{setCloudSyncBusy(false)}
  }
