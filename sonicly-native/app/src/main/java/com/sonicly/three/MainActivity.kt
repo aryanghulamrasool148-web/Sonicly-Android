@@ -78,6 +78,10 @@ class MainActivity : ComponentActivity() {
     private var playbackDuration by mutableStateOf(0L)
     private var shuffleEnabled by mutableStateOf(false)
     private var repeatMode by mutableStateOf(Player.REPEAT_MODE_OFF)
+    private var cloudToken by mutableStateOf("")
+    private var cloudEmail by mutableStateOf("")
+    private var cloudMessage by mutableStateOf("Guest mode keeps your library on this phone.")
+    private var cloudBusy by mutableStateOf(false)
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { if (it) scanMusic() }
 
@@ -86,6 +90,9 @@ class MainActivity : ComponentActivity() {
         window.statusBarColor = android.graphics.Color.rgb(13, 11, 19)
         window.navigationBarColor = android.graphics.Color.rgb(13, 11, 19)
         loadCollections()
+        val cloudPrefs = getSharedPreferences("sonicly_cloud", MODE_PRIVATE)
+        cloudToken = cloudPrefs.getString("access_token", "") ?: ""
+        cloudEmail = cloudPrefs.getString("email", "") ?: ""
         connectPlayback()
         val permission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
         if (ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED) scanMusic() else permissionLauncher.launch(permission)
@@ -102,10 +109,81 @@ class MainActivity : ComponentActivity() {
                     { name -> deletePlaylist(name) }, { queue, track -> playTrack(track, queue) },
                     playbackPosition, playbackDuration, { position -> controller?.seekTo(position) },
                     shuffleEnabled, { controller?.shuffleModeEnabled = !shuffleEnabled }, { controller?.repeatMode = when (repeatMode) { Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL; Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE; else -> Player.REPEAT_MODE_OFF } }, repeatMode,
-                    eqAvailable, { band, level -> applyEqualizer(band, level) }, { strength -> applyBass(strength) }, { preset -> applyReverb(preset) }
+                    eqAvailable, { band, level -> applyEqualizer(band, level) }, { strength -> applyBass(strength) }, { preset -> applyReverb(preset) },
+                    cloudEmail, cloudMessage, cloudBusy,
+                    { email, password, create -> authenticateCloud(email, password, create) },
+                    { uploadCloudBackup() }, { restoreCloudBackup() }, { logoutCloud() }
                 )
             }
         }
+    }
+
+    private fun authenticateCloud(email: String, password: String, create: Boolean) {
+        cloudBusy = true
+        cloudMessage = if (create) "Creating account…" else "Signing in…"
+        lifecycleScope.launch {
+            try {
+                val result = SoniclyCloud.authenticate(email, password, create)
+                if (!result.token.isNullOrBlank()) {
+                    cloudToken = result.token
+                    cloudEmail = result.email ?: email
+                    getSharedPreferences("sonicly_cloud", MODE_PRIVATE).edit()
+                        .putString("access_token", cloudToken).putString("email", cloudEmail).apply()
+                }
+                cloudMessage = result.message
+            } catch (e: Exception) { cloudMessage = e.message ?: "Cloud sign-in failed." }
+            finally { cloudBusy = false }
+        }
+    }
+
+    private fun uploadCloudBackup() {
+        if (cloudToken.isBlank()) { cloudMessage = "Sign in first to use cloud backup."; return }
+        cloudBusy = true
+        cloudMessage = "Saving your library to the cloud…"
+        val data = JSONObject()
+            .put("playlists", JSONArray().also { array -> playlists.forEach { (name, ids) ->
+                array.put(JSONObject().put("name", name).put("ids", JSONArray(ids)))
+            } })
+            .put("favorites", JSONArray(favorites.toList()))
+            .put("recently_played", JSONArray(recentlyPlayed))
+        lifecycleScope.launch {
+            try { cloudMessage = SoniclyCloud.uploadBackup(cloudToken, data) }
+            catch (e: Exception) { cloudMessage = e.message ?: "Cloud backup failed." }
+            finally { cloudBusy = false }
+        }
+    }
+
+    private fun restoreCloudBackup() {
+        if (cloudToken.isBlank()) { cloudMessage = "Sign in first to restore a backup."; return }
+        cloudBusy = true
+        cloudMessage = "Restoring your cloud library…"
+        lifecycleScope.launch {
+            try {
+                val data = SoniclyCloud.downloadBackup(cloudToken)
+                val restored = mutableMapOf<String, List<Long>>()
+                val list = data.optJSONArray("playlists") ?: JSONArray()
+                for (i in 0 until list.length()) {
+                    val item = list.getJSONObject(i)
+                    val ids = item.optJSONArray("ids") ?: JSONArray()
+                    restored[item.getString("name")] = (0 until ids.length()).mapNotNull { ids.optLong(it).takeIf { id -> id > 0L } }
+                }
+                val fav = data.optJSONArray("favorites") ?: JSONArray()
+                val recent = data.optJSONArray("recently_played") ?: JSONArray()
+                playlists = restored
+                favorites = (0 until fav.length()).mapNotNull { fav.optLong(it).takeIf { id -> id > 0L } }.toSet()
+                recentlyPlayed = (0 until recent.length()).mapNotNull { recent.optLong(it).takeIf { id -> id > 0L } }.distinct().take(100)
+                saveCollections()
+                cloudMessage = "Cloud library restored on this phone."
+            } catch (e: Exception) { cloudMessage = e.message ?: "Cloud restore failed." }
+            finally { cloudBusy = false }
+        }
+    }
+
+    private fun logoutCloud() {
+        cloudToken = ""
+        cloudEmail = ""
+        getSharedPreferences("sonicly_cloud", MODE_PRIVATE).edit().clear().apply()
+        cloudMessage = "Signed out. Your local music and playlists remain on this phone."
     }
 
     private fun loadCollections() {
@@ -281,11 +359,16 @@ private fun SoniclyApp(
     onFavorite: (MusicTrack) -> Unit, onUnfavorite: (MusicTrack) -> Unit, onAdd: (MusicTrack) -> Unit,
     onCreate: (String) -> Unit, onAddToPlaylist: (String, MusicTrack) -> Unit, onDeletePlaylist: (String) -> Unit,
     onPlayChosen: (List<MusicTrack>, MusicTrack) -> Unit, position: Long, duration: Long, onSeek: (Long) -> Unit, shuffleEnabled: Boolean, onShuffle: () -> Unit, onRepeat: () -> Unit, repeatMode: Int, eqAvailable: Boolean,
-    onEqBand: (Int, Int) -> Unit, onBass: (Int) -> Unit, onReverb: (Short) -> Unit
+    onEqBand: (Int, Int) -> Unit, onBass: (Int) -> Unit, onReverb: (Short) -> Unit,
+    cloudEmail: String, cloudMessage: String, cloudBusy: Boolean,
+    onCloudAuth: (String, String, Boolean) -> Unit, onCloudUpload: () -> Unit, onCloudRestore: () -> Unit, onCloudLogout: () -> Unit
 ) {
     var createDialog by remember { mutableStateOf(false) }
     var playlistName by remember { mutableStateOf("") }
     var addDialogTrack by remember { mutableStateOf<MusicTrack?>(null) }
+    var showCloudDialog by remember { mutableStateOf(false) }
+    var cloudEmailInput by remember { mutableStateOf(cloudEmail) }
+    var cloudPasswordInput by remember { mutableStateOf("") }
     val current = tracks.firstOrNull { it.title == title && it.artist == artist }
     val filtered = tracks.filter { it.title.contains(query, true) || it.artist.contains(query, true) || it.album.contains(query, true) }
     val playlistTracks = selectedPlaylist?.let { name -> tracks.filter { it.id in (playlists[name] ?: emptyList()) } }
@@ -299,6 +382,21 @@ private fun SoniclyApp(
         else -> filtered
     }
 
+    if (showCloudDialog) {
+        AlertDialog(onDismissRequest = { showCloudDialog = false }, title = { Text("Sonicly Cloud") },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(if (cloudEmail.isBlank()) "Guest mode — sign in to back up your playlists and listening library." else "Signed in: $cloudEmail")
+                OutlinedTextField(value = cloudEmailInput, onValueChange = { cloudEmailInput = it }, label = { Text("Email") }, singleLine = true)
+                OutlinedTextField(value = cloudPasswordInput, onValueChange = { cloudPasswordInput = it }, label = { Text("Password") }, singleLine = true)
+                Text(cloudMessage, color = Purple, fontSize = 12.sp)
+                if (cloudBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            } },
+            confirmButton = { Column(horizontalAlignment = Alignment.End) {
+                Row { TextButton(enabled = !cloudBusy, onClick = { onCloudAuth(cloudEmailInput, cloudPasswordInput, false) }) { Text("Sign in") }; TextButton(enabled = !cloudBusy, onClick = { onCloudAuth(cloudEmailInput, cloudPasswordInput, true) }) { Text("Create account") } }
+                Row { TextButton(enabled = !cloudBusy && cloudEmail.isNotBlank(), onClick = onCloudUpload) { Text("Back up") }; TextButton(enabled = !cloudBusy && cloudEmail.isNotBlank(), onClick = onCloudRestore) { Text("Restore") } }
+                Row { if (cloudEmail.isNotBlank()) TextButton(enabled = !cloudBusy, onClick = onCloudLogout) { Text("Sign out") }; TextButton(onClick = { showCloudDialog = false }) { Text("Close") } }
+            } })
+    }
     if (createDialog) {
         AlertDialog(onDismissRequest = { createDialog = false }, title = { Text("New playlist") },
             text = { OutlinedTextField(value = playlistName, onValueChange = { playlistName = it }, label = { Text("Playlist name") }, singleLine = true) },
@@ -325,6 +423,7 @@ private fun SoniclyApp(
                         Text("SONICLY", color = Purple, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 3.sp)
                         Text("Music that moves with you", color = Color(0xFFE7DDF4), fontSize = 12.sp)
                     }
+                    IconButton(onClick = { showCloudDialog = true }) { Icon(Icons.Default.Cloud, "Sonicly Cloud", tint = Purple) }
                     IconButton(onClick = onScan) { Icon(Icons.Default.Refresh, "Rescan", tint = Color.White) }
                 }
                 Spacer(Modifier.height(20.dp))
