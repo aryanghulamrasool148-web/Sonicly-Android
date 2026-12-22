@@ -73,7 +73,7 @@ export default function App(){
   const handleAuthUrl=async(rawUrl:string)=>{
    try{
     const callback=new URL(rawUrl);
-    if(callback.protocol!=='sonicly:'||callback.hostname!=='auth'||callback.pathname!=='/callback')return;
+    if(callback.protocol!=='sonicly3:'||callback.hostname!=='auth'||callback.pathname!=='/callback')return;
     const providerError=callback.searchParams.get('error_description')||callback.searchParams.get('error');
     if(providerError){setNotice('Google sign-in failed: '+providerError);return}
     const code=callback.searchParams.get('code');
@@ -193,7 +193,7 @@ async function loadMessages(friendId:string){
    const {data,error}=await supabase.auth.signInWithOAuth({
     provider:'google',
     options:{
-     redirectTo:native?'sonicly://auth/callback':window.location.origin,
+     redirectTo:native?'sonicly3://auth/callback':window.location.origin,
      scopes:'openid email profile',
      queryParams:{prompt:'select_account'},
      skipBrowserRedirect:native,
