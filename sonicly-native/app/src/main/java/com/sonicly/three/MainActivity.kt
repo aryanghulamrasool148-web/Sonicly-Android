@@ -576,8 +576,8 @@ private fun FullPlayer(title: String, artist: String, playing: Boolean, onToggle
                 Slider(value = bassLevel, onValueChange = { bassLevel = it; onBass((it * 1000).toInt()) }, valueRange = 0f..1f)
                 Text("Reverb", fontWeight = FontWeight.Bold)
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    listOf("None", "Small", "Large", "Hall").forEachIndexed { i, name ->
-                        FilterChip(selected = reverbPreset == name, onClick = { reverbPreset = name; onReverb(i.toShort()) }, label = { Text(name) })
+                    listOf("None" to 0, "Small room" to 1, "Large room" to 3, "Hall" to 5).forEach { (name, preset) ->
+                        FilterChip(selected = reverbPreset == name, onClick = { reverbPreset = name; onReverb(preset.toShort()) }, label = { Text(name) })
                     }
                 }
             }
