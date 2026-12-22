@@ -47,6 +47,8 @@ import com.google.common.util.concurrent.ListenableFuture
 import org.json.JSONArray
 import org.json.JSONObject
 
+private data class MusicChapter(val title: String, val positionMs: Long)
+
 private data class MusicTrack(val id: Long, val title: String, val artist: String, val album: String, val uri: android.net.Uri)
 
 private val Ink = Color(0xFF0D0B13)
@@ -59,6 +61,8 @@ class MainActivity : ComponentActivity() {
     private var tracks by mutableStateOf<List<MusicTrack>>(emptyList())
     private var currentTitle by mutableStateOf("Choose a song")
     private var currentArtist by mutableStateOf("Your music, your way")
+    private var currentTrackId by mutableStateOf(0L)
+    private var currentChapters by mutableStateOf<List<MusicChapter>>(emptyList())
     private var playing by mutableStateOf(false)
     private var query by mutableStateOf("")
     private var tab by mutableStateOf("Home")
@@ -101,7 +105,7 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(colorScheme = darkColorScheme(background = Ink, surface = Panel, primary = Purple, onBackground = Color.White, onSurface = Color.White)) {
                 SoniclyApp(
                     tracks, query, { query = it }, tab, { tab = it }, selectedPlaylist, { selectedPlaylist = it },
-                    currentTitle, currentArtist, playing, favorites, playlists, recentlyPlayed, queueIds, showFullPlayer,
+                    currentTitle, currentArtist, currentTrackId, currentChapters, { addChapter(it) }, { controller?.seekTo(it) }, playing, favorites, playlists, recentlyPlayed, queueIds, showFullPlayer,
                     { playTrack(it) }, { togglePlayback() }, { controller?.seekToPreviousMediaItem() },
                     { controller?.seekToNextMediaItem() }, { scanMusic() }, { showFullPlayer = true },
                     { showFullPlayer = false }, { showCreatePlaylist = true }, { favorites = favorites + it.id; saveCollections() },
@@ -227,6 +231,28 @@ class MainActivity : ComponentActivity() {
         prefs.edit().putString("playlists", json.toString()).putString("favorites", favorites.joinToString(",")).putString("recently_played", recentlyPlayed.joinToString(",")).apply()
     }
 
+    private fun loadChapters(trackId: Long) {
+        val raw = getSharedPreferences("sonicly_chapters", MODE_PRIVATE).getString("track_$trackId", "[]") ?: "[]"
+        currentChapters = try {
+            val array = JSONArray(raw)
+            (0 until array.length()).mapNotNull { index ->
+                val item = array.optJSONObject(index) ?: return@mapNotNull null
+                MusicChapter(item.optString("title"), item.optLong("position_ms").coerceAtLeast(0L))
+            }.sortedBy { it.positionMs }
+        } catch (_: Exception) { emptyList() }
+    }
+
+    private fun addChapter(title: String) {
+        val clean = title.trim().take(80)
+        val id = currentTrackId
+        if (clean.isBlank() || id <= 0L) return
+        val position = controller?.currentPosition?.coerceAtLeast(0L) ?: 0L
+        currentChapters = (currentChapters + MusicChapter(clean, position)).sortedBy { it.positionMs }
+        val array = JSONArray()
+        currentChapters.forEach { array.put(JSONObject().put("title", it.title).put("position_ms", it.positionMs)) }
+        getSharedPreferences("sonicly_chapters", MODE_PRIVATE).edit().putString("track_$id", array.toString()).apply()
+    }
+
     private fun createPlaylist(name: String) {
         val clean = name.trim()
         if (clean.isNotEmpty() && !playlists.containsKey(clean)) {
@@ -269,6 +295,10 @@ class MainActivity : ComponentActivity() {
                     override fun onMediaMetadataChanged(metadata: MediaMetadata) {
                         currentTitle = metadata.title?.toString() ?: "Unknown title"
                         currentArtist = metadata.artist?.toString() ?: "Unknown artist"
+                    }
+                    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                        currentTrackId = mediaItem?.mediaId?.toLongOrNull() ?: 0L
+                        loadChapters(currentTrackId)
                     }
                 })
             } catch (_: Exception) { currentTitle = "Player unavailable" }
@@ -336,6 +366,8 @@ class MainActivity : ComponentActivity() {
     private fun playTrack(track: MusicTrack, queueTracks: List<MusicTrack> = tracks) {
         val c = controller ?: return
         queueIds = queueTracks.map { it.id }
+        currentTrackId = track.id
+        loadChapters(track.id)
         recentlyPlayed = (listOf(track.id) + recentlyPlayed.filterNot { it == track.id }).take(100)
         saveCollections()
         val queue = queueTracks.map { item ->
@@ -365,6 +397,7 @@ class MainActivity : ComponentActivity() {
 private fun SoniclyApp(
     tracks: List<MusicTrack>, query: String, onQuery: (String) -> Unit, tab: String, onTab: (String) -> Unit,
     selectedPlaylist: String?, onSelectedPlaylist: (String?) -> Unit, title: String, artist: String, playing: Boolean,
+    trackId: Long, chapters: List<MusicChapter>, onAddChapter: (String) -> Unit, onSeekChapter: (Long) -> Unit,
     favorites: Set<Long>, playlists: Map<String, List<Long>>, recentlyPlayed: List<Long>, queueIds: List<Long>, fullPlayer: Boolean,
     onPlay: (MusicTrack) -> Unit, onToggle: () -> Unit, onPrevious: () -> Unit, onNext: () -> Unit, onScan: () -> Unit,
     onOpenPlayer: () -> Unit, onClosePlayer: () -> Unit, onCreatePlaylist: () -> Unit,
@@ -426,7 +459,7 @@ private fun SoniclyApp(
     } else {
     Column(Modifier.fillMaxSize().background(Ink)) {
         if (fullPlayer) {
-            FullPlayer(title, artist, playing, onToggle, onPrevious, onNext, onClosePlayer, position, duration, onSeek, shuffleEnabled, onShuffle, onRepeat, repeatMode, eqAvailable, onEqBand, onBass, onReverb)
+            FullPlayer(title, artist, playing, onToggle, onPrevious, onNext, onClosePlayer, position, duration, onSeek, shuffleEnabled, onShuffle, onRepeat, repeatMode, eqAvailable, onEqBand, onBass, onReverb, chapters, onAddChapter, onSeekChapter)
         } else {
             Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color(0xFF38254D), Ink))).padding(start = 22.dp, end = 22.dp, top = 20.dp, bottom = 16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -547,8 +580,22 @@ private fun TrackRow(track: MusicTrack, tab: String, favorite: Boolean, onPlay: 
 }
 
 @Composable
-private fun FullPlayer(title: String, artist: String, playing: Boolean, onToggle: () -> Unit, onPrevious: () -> Unit, onNext: () -> Unit, onClose: () -> Unit, position: Long, duration: Long, onSeek: (Long) -> Unit, shuffleEnabled: Boolean, onShuffle: () -> Unit, onRepeat: () -> Unit, repeatMode: Int, eqAvailable: Boolean, onEqBand: (Int, Int) -> Unit, onBass: (Int) -> Unit, onReverb: (Short) -> Unit) {
+private fun FullPlayer(title: String, artist: String, playing: Boolean, onToggle: () -> Unit, onPrevious: () -> Unit, onNext: () -> Unit, onClose: () -> Unit, position: Long, duration: Long, onSeek: (Long) -> Unit, shuffleEnabled: Boolean, onShuffle: () -> Unit, onRepeat: () -> Unit, repeatMode: Int, eqAvailable: Boolean, onEqBand: (Int, Int) -> Unit, onBass: (Int) -> Unit, onReverb: (Short) -> Unit, chapters: List<MusicChapter>, onAddChapter: (String) -> Unit, onSeekChapter: (Long) -> Unit) {
     var showEffects by remember { mutableStateOf(false) }
+    var showChapters by remember { mutableStateOf(false) }
+    var newChapterTitle by remember { mutableStateOf("") }
+    if (showChapters) AlertDialog(onDismissRequest = { showChapters = false }, title = { Text("Track chapters") },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Add a chapter at the current playback position, then tap any chapter to jump to it.")
+            OutlinedTextField(value = newChapterTitle, onValueChange = { newChapterTitle = it }, label = { Text("Chapter title") }, singleLine = true)
+            Button(enabled = newChapterTitle.isNotBlank(), onClick = { onAddChapter(newChapterTitle); newChapterTitle = "" }) { Text("Add at current position") }
+            if (chapters.isEmpty()) Text("No chapters saved for this track yet.")
+            chapters.forEach { chapter ->
+                TextButton(onClick = { onSeekChapter(chapter.positionMs); showChapters = false }) {
+                    Text("" + chapter.title + "  ·  " + formatTime(chapter.positionMs) + "")
+                }
+            }
+        } }, confirmButton = { TextButton(onClick = { showChapters = false }) { Text("Done") } })
     val levels = remember { mutableStateListOf(0f, 0f, 0f, 0f, 0f) }
     var bassLevel by remember { mutableFloatStateOf(0f) }
     var reverbPreset by remember { mutableStateOf("None") }
@@ -608,6 +655,9 @@ private fun FullPlayer(title: String, artist: String, playing: Boolean, onToggle
             Text(formatTime(duration), color = Muted, fontSize = 11.sp)
         }
         Spacer(Modifier.height(4.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+            TextButton(onClick = { showChapters = true }) { Icon(Icons.Default.Bookmarks, null); Spacer(Modifier.width(6.dp)); Text("Chapters (" + chapters.size + ")") }
+        }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
             IconButton(onClick = onShuffle) { Icon(Icons.Default.Shuffle, "Shuffle", tint = if (shuffleEnabled) Purple else Muted) }
             IconButton(onClick = onRepeat) { Icon(if (repeatMode == Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat, "Repeat mode", tint = if (repeatMode == Player.REPEAT_MODE_OFF) Muted else Purple) }
