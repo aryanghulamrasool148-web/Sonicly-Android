@@ -77,6 +77,7 @@ internal fun SoniclySocialCenter(token: String, email: String, onBack: () -> Uni
     var mediaLinks by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var avatarBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var wallpaperBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var showStickerTray by remember { mutableStateOf(false) }
 
     fun runTask(task: suspend () -> Unit) {
         if (token.isBlank()) { status = "Sign in through Sonicly Cloud before using Social."; return }
@@ -254,7 +255,26 @@ internal fun SoniclySocialCenter(token: String, email: String, onBack: () -> Uni
                     }
                 }
                     }
+                if (showStickerTray) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                        listOf("❤️", "😂", "🔥", "🎵", "👏", "✨", "😍", "🎧").forEach { sticker ->
+                            TextButton(enabled = !busy, onClick = {
+                                runTask {
+                                    if (isGroup) {
+                                        SoniclySocial.sendGroupMessage(token, activeGroup!!.optString("id"), sticker)
+                                        groupMessages = SoniclySocial.groupConversation(token, activeGroup!!.optString("id"))
+                                    } else {
+                                        SoniclySocial.sendMessage(token, activeFriend!!.optString("user_id"), sticker)
+                                        messages = SoniclySocial.conversation(token, activeFriend!!.optString("user_id"))
+                                    }
+                                    showStickerTray = false
+                                }
+                            }) { Text(sticker, fontSize = 22.sp) }
+                        }
+                    }
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(enabled = !busy, onClick = { showStickerTray = !showStickerTray }) { Icon(Icons.Default.EmojiEmotions, "Open stickers", tint = SocialPurple) }
                     IconButton(enabled = !busy, onClick = { attachmentPicker.launch("*/*") }) { Icon(Icons.Default.AttachFile, "Attach image, video, audio or file", tint = SocialPurple) }
                     IconButton(enabled = !busy, onClick = {
                         if (isRecording) finishVoiceRecording()
