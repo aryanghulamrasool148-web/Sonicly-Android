@@ -1,0 +1,201 @@
+package com.sonicly.three
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+
+private val SocialInk = Color(0xFF0D0B13)
+private val SocialPanel = Color(0xFF1B1723)
+private val SocialPurple = Color(0xFFB99BFF)
+private val SocialMuted = Color(0xFFAAA2B5)
+
+@Composable
+internal fun SoniclySocialCenter(token: String, email: String) {
+    val scope = rememberCoroutineScope()
+    var displayName by remember { mutableStateOf("") }
+    var username by remember { mutableStateOf("") }
+    var inviteCode by remember { mutableStateOf("") }
+    var redeemCode by remember { mutableStateOf("") }
+    var searchText by remember { mutableStateOf("") }
+    var searchResults by remember { mutableStateOf(JSONArray()) }
+    var friends by remember { mutableStateOf(JSONArray()) }
+    var groups by remember { mutableStateOf(JSONArray()) }
+    var activeFriend by remember { mutableStateOf<JSONObject?>(null) }
+    var activeGroup by remember { mutableStateOf<JSONObject?>(null) }
+    var messages by remember { mutableStateOf(JSONArray()) }
+    var groupMessages by remember { mutableStateOf(JSONArray()) }
+    var draft by remember { mutableStateOf("") }
+    var groupDraft by remember { mutableStateOf("") }
+    var groupName by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("Private messages are limited to accepted friends. You can block accounts.") }
+
+    fun runTask(task: suspend () -> Unit) {
+        if (token.isBlank()) { status = "Sign in through Sonicly Cloud before using Social."; return }
+        scope.launch {
+            busy = true
+            try { task() } catch (e: Exception) { status = e.message ?: "Social request failed." }
+            finally { busy = false }
+        }
+    }
+
+    LaunchedEffect(token) {
+        if (token.isNotBlank()) {
+            runTask {
+                val profile = SoniclySocial.profile(token)
+                displayName = profile.optString("display_name", "")
+                username = profile.optString("username", "")
+                friends = SoniclySocial.friends(token)
+                groups = SoniclySocial.groups(token)
+                status = "Signed in as $email"
+            }
+        }
+    }
+
+    Column(Modifier.fillMaxSize().background(SocialInk).padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Sonicly Social", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                Text("Friends, messages and shared listening", color = SocialMuted, fontSize = 12.sp)
+            }
+            if (busy) CircularProgressIndicator(Modifier.size(24.dp), color = SocialPurple, strokeWidth = 2.dp)
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(status, color = SocialPurple, fontSize = 12.sp)
+        if (token.isBlank()) {
+            Spacer(Modifier.height(18.dp))
+            Text("Sign in to Sonicly Cloud from the cloud icon to unlock your profile, friends and chats.", color = Color.White)
+        } else {
+            if (activeFriend != null || activeGroup != null) {
+                val isGroup = activeGroup != null
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { activeFriend = null; activeGroup = null }) { Icon(Icons.Default.ArrowBack, null, tint = SocialPurple) }
+                    Text(if (isGroup) activeGroup?.optString("name") ?: "Group" else activeFriend?.optString("display_name") ?: "Friend",
+                        color = Color.White, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.weight(1f))
+                    if (!isGroup) TextButton(onClick = {
+                        val id = activeFriend?.optString("user_id").orEmpty()
+                        runTask { status = SoniclySocial.blockFriend(token, id); activeFriend = null; friends = SoniclySocial.friends(token) }
+                    }) { Text("Block", color = Color(0xFFFF8B8B)) }
+                }
+                val rows = if (isGroup) groupMessages else messages
+                LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    items((0 until rows.length()).mapNotNull { rows.optJSONObject(it) }) { row ->
+                        val mine = row.optString("from_user_id") == runCatching { "" }.getOrDefault("!")
+                        Column(Modifier.fillMaxWidth().background(SocialPanel, RoundedCornerShape(12.dp)).padding(10.dp)) {
+                            Text(row.optString("body"), color = Color.White, fontSize = 14.sp)
+                            Text(row.optString("created_at"), color = SocialMuted, fontSize = 10.sp)
+                        }
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(value = if (isGroup) groupDraft else draft,
+                        onValueChange = { if (isGroup) groupDraft = it else draft = it },
+                        modifier = Modifier.weight(1f), placeholder = { Text("Write a message…") }, singleLine = true)
+                    IconButton(enabled = !busy, onClick = {
+                        val text = if (isGroup) groupDraft.trim() else draft.trim()
+                        if (text.isNotBlank()) runTask {
+                            if (isGroup) {
+                                SoniclySocial.sendGroupMessage(token, activeGroup!!.optString("id"), text)
+                                groupDraft = ""
+                                groupMessages = SoniclySocial.groupConversation(token, activeGroup!!.optString("id"))
+                            } else {
+                                SoniclySocial.sendMessage(token, activeFriend!!.optString("user_id"), text)
+                                draft = ""
+                                messages = SoniclySocial.conversation(token, activeFriend!!.optString("user_id"))
+                            }
+                        }
+                    }) { Icon(Icons.Default.Send, "Send", tint = SocialPurple) }
+                }
+            } else {
+                LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    item {
+                        SocialCard("Your profile") {
+                            OutlinedTextField(displayName, { displayName = it }, label = { Text("Display name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                            OutlinedTextField(username, { username = it }, label = { Text("Username") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                            Button(enabled = !busy && displayName.isNotBlank(), onClick = { runTask { status = SoniclySocial.updateProfile(token, displayName, username) } }) { Text("Save profile") }
+                        }
+                    }
+                    item {
+                        SocialCard("Friend invitations") {
+                            Button(enabled = !busy, onClick = { runTask { inviteCode = SoniclySocial.createFriendInvite(token, displayName.ifBlank { "Sonicly listener" }); status = "Invite code created. Share it only with people you know." } }) { Icon(Icons.Default.PersonAdd, null); Spacer(Modifier.width(6.dp)); Text("Create invite code") }
+                            if (inviteCode.isNotBlank()) Text("Your code: $inviteCode", color = SocialPurple, fontWeight = FontWeight.Bold)
+                            OutlinedTextField(redeemCode, { redeemCode = it }, label = { Text("Enter friend's invite code") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                            OutlinedButton(enabled = !busy && redeemCode.isNotBlank(), onClick = { runTask { status = SoniclySocial.redeemFriendInvite(token, redeemCode); redeemCode = ""; friends = SoniclySocial.friends(token) } }) { Text("Accept invite") }
+                        }
+                    }
+                    item {
+                        SocialCard("Find people") {
+                            OutlinedTextField(searchText, { searchText = it }, label = { Text("Search username or display name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                            Button(enabled = !busy && searchText.isNotBlank(), onClick = { runTask { searchResults = SoniclySocial.searchProfiles(token, searchText); status = "Search complete. Ask people to share their invite code." } }) { Text("Search") }
+                            for (i in 0 until searchResults.length()) {
+                                val person = searchResults.optJSONObject(i) ?: continue
+                                Text("@${person.optString("username")}  ·  ${person.optString("display_name")}", color = Color.White, modifier = Modifier.padding(vertical = 4.dp))
+                            }
+                        }
+                    }
+                    item {
+                        SocialCard("Friends") {
+                            Text("${friends.length()} accepted friend connections", color = SocialMuted, fontSize = 12.sp)
+                            for (i in 0 until friends.length()) {
+                                val friend = friends.optJSONObject(i) ?: continue
+                                val currentId = runCatching { "" }.getOrDefault("")
+                                val friendId = if (friend.optString("user_id").isNotBlank()) friend.optString("user_id") else friend.optString("friend_id")
+                                Row(Modifier.fillMaxWidth().clickable {
+                                    activeFriend = JSONObject().put("user_id", friendId).put("display_name", friend.optString("friend_name", "Friend"))
+                                    runTask { messages = SoniclySocial.conversation(token, friendId) }
+                                }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Default.AccountCircle, null, tint = SocialPurple)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(friend.optString("friend_name", "Friend"), color = Color.White, modifier = Modifier.weight(1f))
+                                    TextButton(onClick = {
+                                        activeFriend = JSONObject().put("user_id", friendId).put("display_name", friend.optString("friend_name", "Friend"))
+                                        runTask { messages = SoniclySocial.conversation(token, friendId) }
+                                    }) { Text("Message") }
+                                }
+                            }
+                            if (friends.length() == 0) Text("No friends yet. Share an invite code with someone you know.", color = SocialMuted)
+                        }
+                    }
+                    item {
+                        SocialCard("Group chats") {
+                            OutlinedTextField(groupName, { groupName = it }, label = { Text("New group name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                            Button(enabled = !busy && groupName.isNotBlank(), onClick = { runTask { SoniclySocial.createGroup(token, groupName); groupName = ""; groups = SoniclySocial.groups(token); status = "Group created. Group membership invitations can be added next." } }) { Text("Create group") }
+                            for (i in 0 until groups.length()) {
+                                val group = groups.optJSONObject(i) ?: continue
+                                TextButton(onClick = {
+                                    activeGroup = group
+                                    runTask { groupMessages = SoniclySocial.groupConversation(token, group.optString("id")) }
+                                }) { Icon(Icons.Default.Groups, null); Text(group.optString("name")) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SocialCard(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth().background(SocialPanel, RoundedCornerShape(18.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(title, color = SocialPurple, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        content()
+    }
+}
