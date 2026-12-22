@@ -135,15 +135,18 @@ internal fun SoniclySocialCenter(token: String, email: String, onBack: () -> Uni
         if (uri != null) runTask {
             val mime = context.contentResolver.getType(uri) ?: "image/jpeg"
             if (!mime.startsWith("image/")) throw IllegalArgumentException("Choose an image for your profile photo.")
-            status = SoniclySocial.uploadAvatar(token, context.contentResolver, uri, mime)
+            val path = SoniclySocial.uploadAvatar(token, context.contentResolver, uri, mime)
+            avatarBitmap = loadSocialImage(SoniclySocial.signedMediaUrl(token, "sonicly-avatars", path))
+            status = "Profile photo updated."
         }
     }
     val wallpaperPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) runTask {
             val mime = context.contentResolver.getType(uri) ?: "image/jpeg"
             if (!mime.startsWith("image/")) throw IllegalArgumentException("Choose an image for the chat background.")
-            SoniclySocial.saveChatWallpaper(token, context.contentResolver, uri, mime)
-            status = "Chat background uploaded and saved to your account."
+            val path = SoniclySocial.saveChatWallpaper(token, context.contentResolver, uri, mime)
+            wallpaperBitmap = loadSocialImage(SoniclySocial.signedMediaUrl(token, "sonicly-wallpapers", path))
+            status = "Chat background updated."
         }
     }
     val attachmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
@@ -175,6 +178,10 @@ internal fun SoniclySocialCenter(token: String, email: String, onBack: () -> Uni
                 val profile = SoniclySocial.profile(token)
                 displayName = profile.optString("display_name", "")
                 username = profile.optString("username", "")
+                val avatarPath = profile.optString("avatar_path")
+                if (avatarPath.isNotBlank()) avatarBitmap = loadSocialImage(SoniclySocial.signedMediaUrl(token, "sonicly-avatars", avatarPath))
+                val wallpaperPath = SoniclySocial.chatWallpaper(token)
+                if (!wallpaperPath.isNullOrBlank()) wallpaperBitmap = loadSocialImage(SoniclySocial.signedMediaUrl(token, "sonicly-wallpapers", wallpaperPath))
                 friends = SoniclySocial.friends(token)
                 groups = SoniclySocial.groups(token)
                 status = "Signed in as $email"
