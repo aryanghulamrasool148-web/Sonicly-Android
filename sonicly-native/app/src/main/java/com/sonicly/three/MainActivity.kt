@@ -132,6 +132,11 @@ private fun SoniclyHome(
     onPrevious: () -> Unit, onNext: () -> Unit, onScan: () -> Unit
 ) {
     val filtered = tracks.filter { it.title.contains(query, true) || it.artist.contains(query, true) || it.album.contains(query, true) }
+    val visibleTracks = when (tab) {
+        "Albums" -> filtered.distinctBy { it.album }
+        "Artists" -> filtered.distinctBy { it.artist }
+        else -> filtered
+    }
     Column(Modifier.fillMaxSize().background(Color(0xFF110F19))) {
         Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color(0xFF302344), Color(0xFF110F19)))).padding(start = 22.dp, end = 22.dp, top = 24.dp, bottom = 18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -164,7 +169,7 @@ private fun SoniclyHome(
         Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(if (tab == "Songs") "Your library" else "Browse " + tab.lowercase(), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                Text(filtered.size.toString() + " tracks on this device", color = Color(0xFFAAA2B6), fontSize = 12.sp)
+                Text(if (tab == "Songs") filtered.size.toString() + " tracks on this device" else visibleTracks.size.toString() + " " + tab.lowercase() + " on this device", color = Color(0xFFAAA2B6), fontSize = 12.sp)
             }
             TextButton(onClick = onScan) { Text("SCAN", color = Color(0xFFB69CFF), fontWeight = FontWeight.Bold) }
         }
@@ -181,15 +186,15 @@ private fun SoniclyHome(
             }
         } else {
             LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                items(filtered, key = { it.id }) { track ->
+                items(visibleTracks, key = { it.id }) { track ->
                     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp)).background(Color(0xFF1D1A26)).clickable { onPlay(track) }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(46.dp).clip(RoundedCornerShape(12.dp)).background(Brush.linearGradient(listOf(Color(0xFF7556A7), Color(0xFF30283D)))), contentAlignment = Alignment.Center) {
                             Icon(Icons.Default.MusicNote, null, tint = Color.White)
                         }
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(track.title, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(track.artist, color = Color(0xFFAAA2B6), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(if (tab == "Albums") track.album else if (tab == "Artists") track.artist else track.title, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(if (tab == "Albums") track.artist else if (tab == "Artists") filtered.count { it.artist == track.artist }.toString() + " tracks" else track.artist, color = Color(0xFFAAA2B6), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         Icon(Icons.Default.PlayCircle, null, tint = Color(0xFFB69CFF), modifier = Modifier.size(27.dp))
                     }
