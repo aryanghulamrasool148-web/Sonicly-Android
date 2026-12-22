@@ -72,6 +72,7 @@ class SoniclyPlaybackService : MediaSessionService() {
             ACTION_PLAY -> {
                 val url = intent.getStringExtra("url")
                 if (!url.isNullOrBlank()) {
+                    val ids = intent.getStringArrayListExtra("queueIds")
                     val urls = intent.getStringArrayListExtra("queueUrls")
                     val titles = intent.getStringArrayListExtra("queueTitles")
                     val artists = intent.getStringArrayListExtra("queueArtists")
@@ -84,7 +85,7 @@ class SoniclyPlaybackService : MediaSessionService() {
                                 .setAlbum("Sonicly 3.0")
                                 .apply { artworks?.getOrNull(index)?.takeIf { it.isNotBlank() }?.let { setArtworkUri(Uri.parse(it)) } }
                                 .build()
-                            MediaItem.Builder().setMediaId("sonicly-track-$index")
+                            MediaItem.Builder().setMediaId(ids?.getOrNull(index) ?: "sonicly-track-$index")
                                 .setUri(Uri.parse(itemUrl)).setMediaMetadata(metadata).build()
                         }
                     } else {
