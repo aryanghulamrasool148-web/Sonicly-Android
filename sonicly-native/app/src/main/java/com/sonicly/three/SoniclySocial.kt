@@ -8,6 +8,10 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.util.UUID
+import java.util.Calendar
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.TimeZone
 
 internal object SoniclySocial {
     private const val BASE = "https://rbaapbxwsejffmomiqgl.supabase.co"
@@ -44,7 +48,7 @@ internal object SoniclySocial {
     suspend fun saveProfile(token: String, displayName: String, username: String): String = withContext(Dispatchers.IO) {
         val id = userId(token)
         val body = JSONObject().put("user_id", id).put("display_name", displayName.trim().take(40))
-            .put("username", username.trim().removePrefix("@").take(24)).put("email", "")
+            .put("username", username.trim().removePrefix("@").take(24))
         request("/rest/v1/sonicly_profiles?on_conflict=user_id", "POST", token, body, "resolution=merge-duplicates,return=minimal")
         "Profile saved."
     }
@@ -52,9 +56,10 @@ internal object SoniclySocial {
     suspend fun createFriendInvite(token: String, inviterName: String): String = withContext(Dispatchers.IO) {
         val id = userId(token)
         val code = UUID.randomUUID().toString().replace("-", "").take(12).uppercase()
+        val expiry = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, 7) }.time
+        val formatter = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
         val body = JSONObject().put("code", code).put("inviter_id", id)
-            .put("expires_at", java.time.Instant.now().plusSeconds(7 * 24 * 60 * 60L).toString())
-            .put("inviter_name", inviterName.take(40))
+            .put("expires_at", formatter.format(expiry)).put("inviter_name", inviterName.take(40))
         request("/rest/v1/sonicly_friend_invites", "POST", token, body, "return=minimal")
         code
     }
