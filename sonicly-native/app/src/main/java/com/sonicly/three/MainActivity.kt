@@ -108,6 +108,14 @@ class MainActivity : ComponentActivity() {
         window.navigationBarColor = android.graphics.Color.rgb(13, 11, 19)
         loadCollections()
         val cloudPrefs = secureCloudPrefs()
+        val legacyCloudPrefs = getSharedPreferences("sonicly_cloud", MODE_PRIVATE)
+        if (!cloudPrefs.contains("access_token") && legacyCloudPrefs.contains("access_token")) {
+            cloudPrefs.edit()
+                .putString("access_token", legacyCloudPrefs.getString("access_token", ""))
+                .putString("email", legacyCloudPrefs.getString("email", ""))
+                .apply()
+            legacyCloudPrefs.edit().clear().apply()
+        }
         cloudToken = cloudPrefs.getString("access_token", "") ?: ""
         cloudEmail = cloudPrefs.getString("email", "") ?: ""
         connectPlayback()
