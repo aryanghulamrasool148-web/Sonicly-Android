@@ -57,18 +57,18 @@ jobs:
           for name in ("SoniclyPlaybackPlugin.kt", "SoniclyPlaybackService.kt"):
               source = native / name
               if not source.exists():
-                  raise SystemExit(f"Missing native playback source: {source}")
+                  raise SystemExit("Missing native playback source: " + str(source))
               (package_dir / name).write_text(source.read_text())
 
           gradle = app / "build.gradle"
           text = gradle.read_text()
           if "androidx.media3:media3-exoplayer" not in text:
-              match = re.search(r"dependencies\\s*\\{", text)
+              match = re.search(r"dependencies\s*\{", text)
               if not match:
                   raise SystemExit("Could not find app Gradle dependencies block")
               deps = (
-                  '\\n    implementation "androidx.media3:media3-exoplayer:1.6.1"'
-                  '\\n    implementation "androidx.media3:media3-session:1.6.1"\\n'
+                  '\n    implementation "androidx.media3:media3-exoplayer:1.6.1"'
+                  '\n    implementation "androidx.media3:media3-session:1.6.1"\n'
               )
               text = text[:match.end()] + deps + text[match.end():]
               gradle.write_text(text)
@@ -76,7 +76,7 @@ jobs:
           manifest = app / "src/main/AndroidManifest.xml"
           xml = manifest.read_text()
           if "com.sonicly.three.SoniclyPlaybackService" not in xml:
-              service = \'\'\'
+              service = """
                   <service
                       android:name="com.sonicly.three.SoniclyPlaybackService"
                       android:exported="true"
@@ -86,8 +86,8 @@ jobs:
                           <action android:name="android.intent.action.MEDIA_BUTTON" />
                       </intent-filter>
                   </service>
-              \'\'\'
-              xml = xml.replace("</application>", service + "\\n</application>", 1)
+              """
+              xml = xml.replace("</application>", service + "\n</application>", 1)
               manifest.write_text(xml)
 
           main = next((app / "src/main/java").rglob("MainActivity.java"), None)
@@ -125,16 +125,16 @@ jobs:
               "android.permission.WAKE_LOCK",
           )
           additions = "".join(
-              f'    <uses-permission android:name="{permission}" />' + chr(10)
+              '    <uses-permission android:name="' + permission + '" />' + chr(10)
               for permission in permissions
-              if f'android:name="{permission}"' not in xml
+              if 'android:name="' + permission + '"' not in xml
           )
           if additions:
               xml = xml.replace("<application", additions + "    <application", 1)
-          activity = re.search(r'(<activity\\b[^>]*android:name="[^"]*MainActivity"[^>]*>)(.*?)(</activity>)', xml, re.S)
+          activity = re.search(r'(<activity\b[^>]*android:name="[^"]*MainActivity"[^>]*>)(.*?)(</activity>)', xml, re.S)
           if not activity:
               raise SystemExit("Capacitor MainActivity was not found in AndroidManifest.xml")
-          intent_filter = """ 
+          intent_filter = """
                   <intent-filter>
                       <action android:name="android.intent.action.VIEW" />
                       <category android:name="android.intent.category.DEFAULT" />
