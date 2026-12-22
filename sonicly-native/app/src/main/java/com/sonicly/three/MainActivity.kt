@@ -495,7 +495,7 @@ private fun SoniclyApp(
     } else {
     Column(Modifier.fillMaxSize().background(Ink)) {
         if (fullPlayer) {
-            FullPlayer(title, artist, playing, onToggle, onPrevious, onNext, onClosePlayer, position, duration, onSeek, shuffleEnabled, onShuffle, onRepeat, repeatMode, eqAvailable, onEqBand, onBass, onReverb, chapters, onAddChapter, onSeekChapter, cloudToken, currentTrackId)
+            FullPlayer(title, artist, playing, onToggle, onPrevious, onNext, onClosePlayer, position, duration, onSeek, shuffleEnabled, onShuffle, onRepeat, repeatMode, eqAvailable, onEqBand, onBass, onReverb, chapters, onAddChapter, onSeekChapter, cloudToken, trackId)
         } else {
             Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color(0xFF38254D), Ink))).padding(start = 22.dp, end = 22.dp, top = 20.dp, bottom = 16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
