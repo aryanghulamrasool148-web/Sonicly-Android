@@ -48,6 +48,9 @@ internal fun SoniclySocialCenter(token: String, email: String, onBack: () -> Uni
     var groupName by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("Private messages are limited to accepted friends. You can block accounts.") }
+    var recorder by remember { mutableStateOf<MediaRecorder?>(null) }
+    var voiceFile by remember { mutableStateOf<File?>(null) }
+    var isRecording by remember { mutableStateOf(false) }
 
     fun runTask(task: suspend () -> Unit) {
         if (token.isBlank()) { status = "Sign in through Sonicly Cloud before using Social."; return }
@@ -56,6 +59,53 @@ internal fun SoniclySocialCenter(token: String, email: String, onBack: () -> Uni
             try { task() } catch (e: Exception) { status = e.message ?: "Social request failed." }
             finally { busy = false }
         }
+    }
+    fun beginVoiceRecording() {
+        try {
+            val file = File(context.cacheDir, "sonicly-voice-${System.currentTimeMillis()}.m4a")
+            val active = MediaRecorder().apply {
+                setAudioSource(MediaRecorder.AudioSource.MIC)
+                setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                setMaxDuration(120000)
+                setOutputFile(file.absolutePath)
+                prepare()
+                start()
+            }
+            recorder = active
+            voiceFile = file
+            isRecording = true
+            status = "Recording voice message. Tap the microphone again to send."
+        } catch (e: Exception) {
+            recorder?.release()
+            recorder = null
+            isRecording = false
+            status = e.message ?: "Unable to start voice recording."
+        }
+    }
+    val microphonePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) beginVoiceRecording() else status = "Microphone permission is needed for voice messages."
+    }
+    fun finishVoiceRecording() {
+        val file = voiceFile
+        try { recorder?.stop() } catch (_: Exception) { }
+        try { recorder?.release() } catch (_: Exception) { }
+        recorder = null
+        voiceFile = null
+        isRecording = false
+        if (file != null && file.exists() && file.length() > 0L) runTask {
+            val path = SoniclySocial.uploadChatMedia(token, context.contentResolver, Uri.fromFile(file), "audio/mp4")
+            if (activeGroup != null) {
+                val id = activeGroup!!.optString("id")
+                status = SoniclySocial.sendGroupMediaMessage(token, id, path, "voice")
+                groupMessages = SoniclySocial.groupConversation(token, id)
+            } else if (activeFriend != null) {
+                val id = activeFriend!!.optString("user_id")
+                status = SoniclySocial.sendMediaMessage(token, id, path, "voice")
+                messages = SoniclySocial.conversation(token, id)
+            }
+            file.delete()
+        } else status = "Voice recording was empty."
     }
     val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) runTask {
@@ -147,6 +197,11 @@ internal fun SoniclySocialCenter(token: String, email: String, onBack: () -> Uni
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(enabled = !busy, onClick = { attachmentPicker.launch("*/*") }) { Icon(Icons.Default.AttachFile, "Attach image, video, audio or file", tint = SocialPurple) }
+                    IconButton(enabled = !busy, onClick = {
+                        if (isRecording) finishVoiceRecording()
+                        else if (ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) beginVoiceRecording()
+                        else microphonePermission.launch(android.Manifest.permission.RECORD_AUDIO)
+                    }) { Icon(if (isRecording) Icons.Default.StopCircle else Icons.Default.Mic, if (isRecording) "Stop and send voice message" else "Record voice message", tint = if (isRecording) Color(0xFFFF8B8B) else SocialPurple) }
                     OutlinedTextField(value = if (isGroup) groupDraft else draft,
                         onValueChange = { if (isGroup) groupDraft = it else draft = it },
                         modifier = Modifier.weight(1f), placeholder = { Text("Write a message…") }, singleLine = true)
