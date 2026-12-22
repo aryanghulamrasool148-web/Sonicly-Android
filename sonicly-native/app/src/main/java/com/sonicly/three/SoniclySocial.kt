@@ -130,7 +130,7 @@ internal object SoniclySocial {
 
     suspend fun sendGroupMessage(token: String, groupId: String, body: String): String = withContext(Dispatchers.IO) {
         val id = userId(token)
-        val row = JSONObject().put("group_id", groupId).put("from_user_id", id).put("body", body.trim().take(4000)).put("media_type", "text")
+        val row = JSONObject().put("group_id", groupId).put("from_user_id", id).put("body", body.trim().take(2000)).put("media_type", "text")
         request("/rest/v1/sonicly_group_messages", "POST", token, row, "return=minimal")
         "Group message sent."
     }
