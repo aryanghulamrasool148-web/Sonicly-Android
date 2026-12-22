@@ -4,6 +4,10 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.util.Base64
+import android.net.Uri
+import java.io.File
+import java.io.FileOutputStream
 import androidx.core.content.ContextCompat
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
@@ -14,6 +18,7 @@ import com.getcapacitor.annotation.CapacitorPlugin
 @CapacitorPlugin(name = "SoniclyPlayback")
 class SoniclyPlaybackPlugin : Plugin() {
     private var progressReceiver: BroadcastReceiver? = null
+    private val localStreams = mutableMapOf<String, Pair<File, FileOutputStream>>()
 
     override fun load() {
         super.load()
@@ -97,6 +102,63 @@ class SoniclyPlaybackPlugin : Plugin() {
         call.resolve()
     }
 
+
+
+    @PluginMethod
+    fun beginLocalFile(call: PluginCall) {
+        val id = call.getString("id")
+        if (id.isNullOrBlank() || !id.matches(Regex("[A-Za-z0-9-]{1,80}"))) {
+            call.reject("A valid local track ID is required.")
+            return
+        }
+        try {
+            val folder = File(context.filesDir, "sonicly-audio")
+            if (!folder.exists() && !folder.mkdirs()) throw IllegalStateException("Could not create local audio folder")
+            localStreams.remove(id)?.second?.close()
+            val file = File(folder, "$id.audio")
+            val stream = FileOutputStream(file, false)
+            localStreams[id] = file to stream
+            call.resolve()
+        } catch (error: Exception) {
+            call.reject("Could not prepare local audio: ${error.message}", error)
+        }
+    }
+
+    @PluginMethod
+    fun appendLocalFileChunk(call: PluginCall) {
+        val id = call.getString("id")
+        val encoded = call.getString("data")
+        val stream = if (id != null) localStreams[id]?.second else null
+        if (stream == null || encoded.isNullOrBlank()) {
+            call.reject("Local audio transfer is not ready.")
+            return
+        }
+        try {
+            stream.write(Base64.decode(encoded, Base64.DEFAULT))
+            call.resolve()
+        } catch (error: Exception) {
+            call.reject("Could not write local audio chunk: ${error.message}", error)
+        }
+    }
+
+    @PluginMethod
+    fun finishLocalFile(call: PluginCall) {
+        val id = call.getString("id")
+        val entry = if (id != null) localStreams.remove(id) else null
+        if (entry == null) {
+            call.reject("Local audio transfer was not found.")
+            return
+        }
+        try {
+            entry.second.flush()
+            entry.second.close()
+            val result = JSObject()
+            result.put("uri", Uri.fromFile(entry.first).toString())
+            call.resolve(result)
+        } catch (error: Exception) {
+            call.reject("Could not finish local audio file: ${error.message}", error)
+        }
+    }
 
     @PluginMethod
     fun setAudioEffects(call: PluginCall) {
