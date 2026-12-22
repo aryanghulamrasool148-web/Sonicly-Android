@@ -344,7 +344,10 @@ async function loadMessages(friendId:string){
   if(!Capacitor.isNativePlatform()){setNotice('Phone-wide music scanning is available in the Android app.');return}
   setScanningPhone(true);setNotice('');
   try{
-   await (CapacitorMediaStore as any).requestPermissions({types:['audio']});
+   let permissionStatus=await (CapacitorMediaStore as any).checkPermissions();
+   const hasAudioPermission=(status:any)=>status?.readExternalStorage==='granted'||status?.readMediaAudio==='granted';
+   if(!hasAudioPermission(permissionStatus))permissionStatus=await (CapacitorMediaStore as any).requestPermissions({types:['audio']});
+   if(!hasAudioPermission(permissionStatus)){setNotice('Music access was not granted. Open Android Settings → Apps → Sonicly 3.0 → Permissions → Music and audio, then allow access.');return}
    const result=await (CapacitorMediaStore as any).getMediasByType({mediaType:'audio',sortBy:'TITLE',sortOrder:'ASC',includeExternal:true});
    const found=(result?.media||[]).filter((song:any)=>!!song.uri).map((song:any)=>({
     id:'device-'+String(song.id),title:String(song.title||song.displayName||'Unknown track').replace(/\.[^.]+$/,''),
