@@ -29,6 +29,8 @@ private val SocialMuted = Color(0xFFAAA2B5)
 internal fun SoniclySocialCenter(token: String, email: String) {
     val scope = rememberCoroutineScope()
     var displayName by remember { mutableStateOf("") }
+    var myUserId by remember { mutableStateOf("") }
+    var groupMemberId by remember { mutableStateOf("") }
     var username by remember { mutableStateOf("") }
     var inviteCode by remember { mutableStateOf("") }
     var redeemCode by remember { mutableStateOf("") }
@@ -58,6 +60,7 @@ internal fun SoniclySocialCenter(token: String, email: String) {
     LaunchedEffect(token) {
         if (token.isNotBlank()) {
             runTask {
+                myUserId = SoniclySocial.userId(token)
                 val profile = SoniclySocial.profile(token)
                 displayName = profile.optString("display_name", "")
                 username = profile.optString("username", "")
@@ -97,8 +100,8 @@ internal fun SoniclySocialCenter(token: String, email: String) {
                 val rows = if (isGroup) groupMessages else messages
                 LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     items((0 until rows.length()).mapNotNull { rows.optJSONObject(it) }) { row ->
-                        val mine = row.optString("from_user_id") == runCatching { "" }.getOrDefault("!")
-                        Column(Modifier.fillMaxWidth().background(SocialPanel, RoundedCornerShape(12.dp)).padding(10.dp)) {
+                        val mine = row.optString("from_user_id") == myUserId
+                        Column(Modifier.fillMaxWidth().background(if (mine) Color(0xFF35264A) else SocialPanel, RoundedCornerShape(12.dp)).padding(10.dp)) {
                             Text(row.optString("body"), color = Color.White, fontSize = 14.sp)
                             Text(row.optString("created_at"), color = SocialMuted, fontSize = 10.sp)
                         }
@@ -155,8 +158,7 @@ internal fun SoniclySocialCenter(token: String, email: String) {
                             Text("${friends.length()} accepted friend connections", color = SocialMuted, fontSize = 12.sp)
                             for (i in 0 until friends.length()) {
                                 val friend = friends.optJSONObject(i) ?: continue
-                                val currentId = runCatching { "" }.getOrDefault("")
-                                val friendId = if (friend.optString("user_id").isNotBlank()) friend.optString("user_id") else friend.optString("friend_id")
+                                val friendId = friend.optString("friend_id")
                                 Row(Modifier.fillMaxWidth().clickable {
                                     activeFriend = JSONObject().put("user_id", friendId).put("display_name", friend.optString("friend_name", "Friend"))
                                     runTask { messages = SoniclySocial.conversation(token, friendId) }
@@ -176,13 +178,15 @@ internal fun SoniclySocialCenter(token: String, email: String) {
                     item {
                         SocialCard("Group chats") {
                             OutlinedTextField(groupName, { groupName = it }, label = { Text("New group name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                            Button(enabled = !busy && groupName.isNotBlank(), onClick = { runTask { SoniclySocial.createGroup(token, groupName); groupName = ""; groups = SoniclySocial.groups(token); status = "Group created. Group membership invitations can be added next." } }) { Text("Create group") }
+                            Button(enabled = !busy && groupName.isNotBlank(), onClick = { runTask { SoniclySocial.createGroup(token, groupName); groupName = ""; groups = SoniclySocial.groups(token); status = "Group created. Add friends by their account ID." } }) { Text("Create group") }
+                            OutlinedTextField(groupMemberId, { groupMemberId = it }, label = { Text("Friend account ID (UUID)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                             for (i in 0 until groups.length()) {
                                 val group = groups.optJSONObject(i) ?: continue
                                 TextButton(onClick = {
                                     activeGroup = group
                                     runTask { groupMessages = SoniclySocial.groupConversation(token, group.optString("id")) }
                                 }) { Icon(Icons.Default.Groups, null); Text(group.optString("name")) }
+                                TextButton(enabled = groupMemberId.isNotBlank() && !busy, onClick = { runTask { status = SoniclySocial.addGroupMember(token, group.optString("id"), groupMemberId.trim()); groupMemberId = "" } }) { Text("Add entered account to this group", color = SocialPurple, fontSize = 11.sp) }
                             }
                         }
                     }
