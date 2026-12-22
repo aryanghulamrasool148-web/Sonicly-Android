@@ -87,6 +87,71 @@ internal object SoniclySocial {
         JSONArray(request("/rest/v1/sonicly_messages?select=id,from_user_id,to_user_id,body,media_path,media_type,created_at&$filter&order=created_at.asc&limit=200", "GET", token))
     }
 
+    suspend fun profile(token: String): JSONObject = withContext(Dispatchers.IO) {
+        val id = userId(token)
+        val rows = JSONArray(request("/rest/v1/sonicly_profiles?select=user_id,display_name,username,avatar_path&user_id=eq." + id + "&limit=1", "GET", token))
+        if (rows.length() > 0) rows.getJSONObject(0) else JSONObject().put("user_id", id).put("display_name", "Sonicly listener")
+    }
+
+    suspend fun updateProfile(token: String, displayName: String, username: String): String = withContext(Dispatchers.IO) {
+        val id = userId(token)
+        val row = JSONObject().put("user_id", id).put("display_name", displayName.trim().take(40))
+            .put("username", username.trim().removePrefix("@").take(24))
+        request("/rest/v1/sonicly_profiles?on_conflict=user_id", "POST", token, row, "resolution=merge-duplicates,return=minimal")
+        "Profile saved."
+    }
+
+    suspend fun searchProfiles(token: String, query: String): JSONArray = withContext(Dispatchers.IO) {
+        val q = enc(query.trim())
+        JSONArray(request("/rest/v1/sonicly_profiles?select=user_id,display_name,username,avatar_path&or=(username.ilike.%25" + q + "%25,display_name.ilike.%25" + q + "%25)&limit=30", "GET", token))
+    }
+
+    suspend fun createGroup(token: String, name: String): String = withContext(Dispatchers.IO) {
+        val id = userId(token)
+        val row = JSONObject().put("owner_id", id).put("name", name.trim().take(50))
+        val response = request("/rest/v1/sonicly_groups", "POST", token, row, "return=representation")
+        val groupId = JSONArray(response).getJSONObject(0).getString("id")
+        request("/rest/v1/sonicly_group_members", "POST", token,
+            JSONObject().put("group_id", groupId).put("user_id", id).put("role", "owner"), "return=minimal")
+        groupId
+    }
+
+    suspend fun groups(token: String): JSONArray = withContext(Dispatchers.IO) {
+        val id = userId(token)
+        JSONArray(request("/rest/v1/sonicly_groups?select=id,name,owner_id,created_at&owner_id=eq." + id + "&order=created_at.desc", "GET", token))
+    }
+
+    suspend fun sendGroupMessage(token: String, groupId: String, body: String): String = withContext(Dispatchers.IO) {
+        val id = userId(token)
+        val row = JSONObject().put("group_id", groupId).put("from_user_id", id).put("body", body.trim().take(4000)).put("media_type", "text")
+        request("/rest/v1/sonicly_group_messages", "POST", token, row, "return=minimal")
+        "Group message sent."
+    }
+
+    suspend fun groupConversation(token: String, groupId: String): JSONArray = withContext(Dispatchers.IO) {
+        JSONArray(request("/rest/v1/sonicly_group_messages?select=id,group_id,from_user_id,body,media_path,media_type,created_at&group_id=eq." + groupId + "&order=created_at.asc&limit=200", "GET", token))
+    }
+
+    suspend fun saveLyrics(token: String, trackId: String, lyrics: String): String = withContext(Dispatchers.IO) {
+        val id = userId(token)
+        val row = JSONObject().put("owner_id", id).put("track_id", trackId).put("lyrics_text", lyrics.take(30000))
+        request("/rest/v1/sonicly_v3_track_lyrics?on_conflict=owner_id,track_id", "POST", token, row, "resolution=merge-duplicates,return=minimal")
+        "Lyrics synced."
+    }
+
+    suspend fun loadLyrics(token: String, trackId: String): String? = withContext(Dispatchers.IO) {
+        val id = userId(token)
+        val rows = JSONArray(request("/rest/v1/sonicly_v3_track_lyrics?select=lyrics_text&owner_id=eq." + id + "&track_id=eq." + enc(trackId) + "&limit=1", "GET", token))
+        if (rows.length() == 0) null else rows.getJSONObject(0).optString("lyrics_text")
+    }
+
+    suspend fun saveTrackMetadata(token: String, trackId: String, title: String, artist: String, metadata: JSONObject): String = withContext(Dispatchers.IO) {
+        val id = userId(token)
+        val row = JSONObject().put("owner_id", id).put("track_id", trackId).put("title", title).put("artist", artist).put("metadata", metadata)
+        request("/rest/v1/sonicly_v3_track_metadata?on_conflict=owner_id,track_id", "POST", token, row, "resolution=merge-duplicates,return=minimal")
+        "Track metadata synced."
+    }
+
     suspend fun blockFriend(token: String, friendId: String): String = withContext(Dispatchers.IO) {
         val id = userId(token)
         val body = JSONObject().put("user_id", id).put("friend_id", friendId).put("status", "blocked").put("blocked", true)
