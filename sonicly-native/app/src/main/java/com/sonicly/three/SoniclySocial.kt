@@ -239,6 +239,13 @@ internal object SoniclySocial {
         path
     }
 
+
+    suspend fun chatWallpaper(token: String): String? = withContext(Dispatchers.IO) {
+        val id = userId(token)
+        val rows = JSONArray(request("/rest/v1/sonicly_chat_settings?select=wallpaper_path&user_id=eq.$id&limit=1", "GET", token))
+        if (rows.length() == 0) null else rows.getJSONObject(0).optString("wallpaper_path").takeIf { it.isNotBlank() }
+    }
+
     suspend fun createPlaylistInvite(token: String, playlistId: String): String = withContext(Dispatchers.IO) {
         val id = userId(token)
         val code = UUID.randomUUID().toString().replace("-", "").take(12).uppercase()
