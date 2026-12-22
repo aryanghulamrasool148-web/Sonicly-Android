@@ -6,6 +6,8 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 
+internal object SoniclyAudioSession { @Volatile var id: Int = 0 }
+
 class SoniclyPlaybackService : MediaSessionService() {
     private var player: ExoPlayer? = null
     private var session: MediaSession? = null
@@ -15,6 +17,7 @@ class SoniclyPlaybackService : MediaSessionService() {
         val exo = ExoPlayer.Builder(this).setAudioAttributes(attributes, true).setHandleAudioBecomingNoisy(true)
             .setSeekBackIncrementMs(10_000L).setSeekForwardIncrementMs(10_000L).build()
         player = exo
+        SoniclyAudioSession.id = exo.audioSessionId
         session = MediaSession.Builder(this, exo).build()
     }
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
@@ -23,6 +26,7 @@ class SoniclyPlaybackService : MediaSessionService() {
         session = null
         player?.release()
         player = null
+        SoniclyAudioSession.id = 0
         super.onDestroy()
     }
 }
