@@ -1,5 +1,7 @@
 package com.sonicly.three
 
+import android.content.ContentResolver
+import android.net.Uri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -76,7 +78,7 @@ internal object SoniclySocial {
 
     suspend fun sendMessage(token: String, recipientId: String, body: String): String = withContext(Dispatchers.IO) {
         val id = userId(token)
-        val row = JSONObject().put("from_user_id", id).put("to_user_id", recipientId).put("body", body.trim().take(4000)).put("media_type", "text")
+        val row = JSONObject().put("from_user_id", id).put("to_user_id", recipientId).put("body", body.trim().take(2000)).put("media_type", "text")
         request("/rest/v1/sonicly_messages", "POST", token, row, "return=minimal")
         "Message sent."
     }
@@ -112,13 +114,18 @@ internal object SoniclySocial {
         val response = request("/rest/v1/sonicly_groups", "POST", token, row, "return=representation")
         val groupId = JSONArray(response).getJSONObject(0).getString("id")
         request("/rest/v1/sonicly_group_members", "POST", token,
-            JSONObject().put("group_id", groupId).put("user_id", id).put("role", "owner"), "return=minimal")
+            JSONObject().put("group_id", groupId).put("user_id", id).put("role", "admin"), "return=minimal")
         groupId
     }
 
     suspend fun groups(token: String): JSONArray = withContext(Dispatchers.IO) {
         val id = userId(token)
-        JSONArray(request("/rest/v1/sonicly_groups?select=id,name,owner_id,created_at&owner_id=eq." + id + "&order=created_at.desc", "GET", token))
+        val memberships = JSONArray(request("/rest/v1/sonicly_group_members?select=group_id&user_id=eq.$id", "GET", token))
+        val memberIds = (0 until memberships.length()).mapNotNull { memberships.optJSONObject(it)?.optString("group_id")?.takeIf { value -> value.isNotBlank() } }
+        val ownedRows = JSONArray(request("/rest/v1/sonicly_groups?select=id&owner_id=eq.$id", "GET", token))
+        val ownedIds = (0 until ownedRows.length()).mapNotNull { ownedRows.optJSONObject(it)?.optString("id") }
+        val ids = (memberIds + ownedIds).distinct()
+        if (ids.isEmpty()) JSONArray() else JSONArray(request("/rest/v1/sonicly_groups?select=id,name,owner_id,created_at&id=in.(" + ids.joinToString(",") + ")&order=created_at.desc", "GET", token))
     }
 
     suspend fun sendGroupMessage(token: String, groupId: String, body: String): String = withContext(Dispatchers.IO) {
@@ -157,6 +164,109 @@ internal object SoniclySocial {
         val row = JSONObject().put("owner_id", id).put("track_id", trackId).put("title", title).put("artist", artist).put("metadata", metadata)
         request("/rest/v1/sonicly_v3_track_metadata?on_conflict=owner_id,track_id", "POST", token, row, "resolution=merge-duplicates,return=minimal")
         "Track metadata synced."
+    }
+
+
+    private fun uploadStorage(token: String, bucket: String, path: String, resolver: ContentResolver, uri: Uri, mimeType: String): String {
+        val connection = (URL("$BASE/storage/v1/object/$bucket/$path").openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            doOutput = true
+            connectTimeout = 20000
+            readTimeout = 60000
+            setRequestProperty("apikey", KEY)
+            setRequestProperty("Authorization", "Bearer $token")
+            setRequestProperty("Content-Type", mimeType)
+            setRequestProperty("x-upsert", "true")
+            setChunkedStreamingMode(64 * 1024)
+        }
+        resolver.openInputStream(uri)?.use { input ->
+            connection.outputStream.use { output -> input.copyTo(output) }
+        } ?: throw IllegalStateException("Unable to open the selected file.")
+        val code = connection.responseCode
+        val response = (if (code in 200..299) connection.inputStream else connection.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
+        connection.disconnect()
+        if (code !in 200..299) throw IllegalStateException("Media upload failed ($code): $response")
+        return path
+    }
+
+    suspend fun uploadAvatar(token: String, resolver: ContentResolver, uri: Uri, mimeType: String): String = withContext(Dispatchers.IO) {
+        val id = userId(token)
+        val ext = mimeType.substringAfter('/', "jpg").substringBefore(';').take(8)
+        val path = id + "/avatar-" + UUID.randomUUID() + "." + ext
+        uploadStorage(token, "sonicly-avatars", path, resolver, uri, mimeType)
+        request("/rest/v1/sonicly_profiles?user_id=eq.$id", "PATCH", token, JSONObject().put("avatar_path", path), "return=minimal")
+        path
+    }
+
+    suspend fun uploadChatMedia(token: String, resolver: ContentResolver, uri: Uri, mimeType: String): String = withContext(Dispatchers.IO) {
+        val id = userId(token)
+        val ext = mimeType.substringAfter('/', "bin").substringBefore(';').take(8)
+        val path = id + "/" + UUID.randomUUID() + "." + ext
+        uploadStorage(token, "sonicly-chat-media", path, resolver, uri, mimeType)
+        path
+    }
+
+    suspend fun sendMediaMessage(token: String, recipientId: String, path: String, mediaType: String): String = withContext(Dispatchers.IO) {
+        val id = userId(token)
+        val safeType = mediaType.takeIf { it in setOf("image", "video", "voice", "audio", "file") } ?: "file"
+        val row = JSONObject().put("from_user_id", id).put("to_user_id", recipientId).put("body", "").put("media_path", path).put("media_type", safeType)
+        request("/rest/v1/sonicly_messages", "POST", token, row, "return=minimal")
+        "Attachment sent."
+    }
+
+    suspend fun sendGroupMediaMessage(token: String, groupId: String, path: String, mediaType: String): String = withContext(Dispatchers.IO) {
+        val id = userId(token)
+        val safeType = mediaType.takeIf { it in setOf("image", "video", "voice", "audio", "file") } ?: "file"
+        val row = JSONObject().put("group_id", groupId).put("from_user_id", id).put("body", "").put("media_path", path).put("media_type", safeType)
+        request("/rest/v1/sonicly_group_messages", "POST", token, row, "return=minimal")
+        "Group attachment sent."
+    }
+
+    suspend fun signedMediaUrl(token: String, bucket: String, path: String): String = withContext(Dispatchers.IO) {
+        val result = JSONObject(request("/storage/v1/object/sign/$bucket/$path", "POST", token, JSONObject().put("expiresIn", 3600)))
+        val signed = result.optString("signedURL")
+        if (signed.isBlank()) throw IllegalStateException("Unable to create a secure media link.")
+        if (signed.startsWith("http")) signed else "$BASE/storage/v1$signed"
+    }
+
+    suspend fun saveChatWallpaper(token: String, resolver: ContentResolver, uri: Uri, mimeType: String): String = withContext(Dispatchers.IO) {
+        val id = userId(token)
+        val ext = mimeType.substringAfter('/', "jpg").substringBefore(';').take(8)
+        val path = id + "/wallpaper-" + UUID.randomUUID() + "." + ext
+        uploadStorage(token, "sonicly-wallpapers", path, resolver, uri, mimeType)
+        request("/rest/v1/sonicly_chat_settings?on_conflict=user_id", "POST", token,
+            JSONObject().put("user_id", id).put("wallpaper_path", path), "resolution=merge-duplicates,return=minimal")
+        path
+    }
+
+    suspend fun createPlaylistInvite(token: String, playlistId: String): String = withContext(Dispatchers.IO) {
+        val id = userId(token)
+        val code = UUID.randomUUID().toString().replace("-", "").take(12).uppercase()
+        request("/rest/v1/sonicly_playlist_invites", "POST", token,
+            JSONObject().put("code", code).put("playlist_id", playlistId).put("inviter_id", id), "return=minimal")
+        code
+    }
+
+    suspend fun redeemPlaylistInvite(token: String, code: String): String = withContext(Dispatchers.IO) {
+        request("/rest/v1/rpc/sonicly_redeem_playlist_invite", "POST", token, JSONObject().put("p_code", code.trim()))
+        "Collaborative playlist joined."
+    }
+
+    suspend fun cloudPlaylists(token: String): JSONArray = withContext(Dispatchers.IO) {
+        JSONArray(request("/rest/v1/sonicly_playlists?select=id,name,owner_id,artists,cover_path,track_ids,is_shared,updated_at&order=updated_at.desc", "GET", token))
+    }
+
+    suspend fun saveTrackChapters(token: String, trackUuid: String, chapters: JSONArray): String = withContext(Dispatchers.IO) {
+        val id = userId(token)
+        val row = JSONObject().put("track_id", trackUuid).put("owner_id", id).put("chapters", chapters)
+        request("/rest/v1/sonicly_track_chapters?on_conflict=track_id", "POST", token, row, "resolution=merge-duplicates,return=minimal")
+        "Chapters synced."
+    }
+
+    suspend fun loadTrackChapters(token: String, trackUuid: String): JSONArray? = withContext(Dispatchers.IO) {
+        val id = userId(token)
+        val rows = JSONArray(request("/rest/v1/sonicly_track_chapters?select=chapters&track_id=eq.$trackUuid&owner_id=eq.$id&limit=1", "GET", token))
+        if (rows.length() == 0) null else rows.getJSONObject(0).optJSONArray("chapters")
     }
 
     suspend fun blockFriend(token: String, friendId: String): String = withContext(Dispatchers.IO) {
