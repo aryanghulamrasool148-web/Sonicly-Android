@@ -28,6 +28,7 @@ private val SocialMuted = Color(0xFFAAA2B5)
 @Composable
 internal fun SoniclySocialCenter(token: String, email: String, onBack: () -> Unit, onOpenCloud: () -> Unit) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     var displayName by remember { mutableStateOf("") }
     var myUserId by remember { mutableStateOf("") }
     var groupMemberId by remember { mutableStateOf("") }
@@ -54,6 +55,42 @@ internal fun SoniclySocialCenter(token: String, email: String, onBack: () -> Uni
             busy = true
             try { task() } catch (e: Exception) { status = e.message ?: "Social request failed." }
             finally { busy = false }
+        }
+    }
+    val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null) runTask {
+            val mime = context.contentResolver.getType(uri) ?: "image/jpeg"
+            if (!mime.startsWith("image/")) throw IllegalArgumentException("Choose an image for your profile photo.")
+            status = SoniclySocial.uploadAvatar(token, context.contentResolver, uri, mime)
+        }
+    }
+    val wallpaperPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null) runTask {
+            val mime = context.contentResolver.getType(uri) ?: "image/jpeg"
+            if (!mime.startsWith("image/")) throw IllegalArgumentException("Choose an image for the chat background.")
+            SoniclySocial.saveChatWallpaper(token, context.contentResolver, uri, mime)
+            status = "Chat background uploaded and saved to your account."
+        }
+    }
+    val attachmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null) runTask {
+            val mime = context.contentResolver.getType(uri) ?: "application/octet-stream"
+            val path = SoniclySocial.uploadChatMedia(token, context.contentResolver, uri, mime)
+            val kind = when {
+                mime.startsWith("image/") -> "image"
+                mime.startsWith("video/") -> "video"
+                mime.startsWith("audio/") -> "audio"
+                else -> "file"
+            }
+            if (activeGroup != null) {
+                val id = activeGroup!!.optString("id")
+                status = SoniclySocial.sendGroupMediaMessage(token, id, path, kind)
+                groupMessages = SoniclySocial.groupConversation(token, id)
+            } else if (activeFriend != null) {
+                val id = activeFriend!!.optString("user_id")
+                status = SoniclySocial.sendMediaMessage(token, id, path, kind)
+                messages = SoniclySocial.conversation(token, id)
+            }
         }
     }
 
@@ -92,6 +129,7 @@ internal fun SoniclySocialCenter(token: String, email: String, onBack: () -> Uni
                     Text(if (isGroup) activeGroup?.optString("name") ?: "Group" else activeFriend?.optString("display_name") ?: "Friend",
                         color = Color.White, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.weight(1f))
+                    IconButton(enabled = !busy, onClick = { wallpaperPicker.launch("image/*") }) { Icon(Icons.Default.Wallpaper, "Change chat background", tint = SocialPurple) }
                     if (!isGroup) TextButton(onClick = {
                         val id = activeFriend?.optString("user_id").orEmpty()
                         runTask { status = SoniclySocial.blockFriend(token, id); activeFriend = null; friends = SoniclySocial.friends(token) }
@@ -108,6 +146,7 @@ internal fun SoniclySocialCenter(token: String, email: String, onBack: () -> Uni
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(enabled = !busy, onClick = { attachmentPicker.launch("*/*") }) { Icon(Icons.Default.AttachFile, "Attach image, video, audio or file", tint = SocialPurple) }
                     OutlinedTextField(value = if (isGroup) groupDraft else draft,
                         onValueChange = { if (isGroup) groupDraft = it else draft = it },
                         modifier = Modifier.weight(1f), placeholder = { Text("Write a message…") }, singleLine = true)
@@ -132,6 +171,7 @@ internal fun SoniclySocialCenter(token: String, email: String, onBack: () -> Uni
                         SocialCard("Your profile") {
                             OutlinedTextField(displayName, { displayName = it }, label = { Text("Display name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                             OutlinedTextField(username, { username = it }, label = { Text("Username") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                            OutlinedButton(enabled = !busy, onClick = { avatarPicker.launch("image/*") }) { Icon(Icons.Default.AddAPhoto, null); Spacer(Modifier.width(6.dp)); Text("Upload profile photo") }
                             Button(enabled = !busy && displayName.isNotBlank(), onClick = { runTask { status = SoniclySocial.updateProfile(token, displayName, username) } }) { Text("Save profile") }
                         }
                     }
