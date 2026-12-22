@@ -40,6 +40,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKey
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
@@ -90,6 +92,14 @@ class MainActivity : ComponentActivity() {
     private var cloudMessage by mutableStateOf("Guest mode keeps your library on this phone.")
     private var cloudBusy by mutableStateOf(false)
     private var controllerFuture: ListenableFuture<MediaController>? = null
+    private fun secureCloudPrefs() = EncryptedSharedPreferences.create(
+        this,
+        "sonicly_cloud_secure",
+        MasterKey.Builder(this).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
+        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+    )
+
     private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { if (it) scanMusic() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -97,7 +107,7 @@ class MainActivity : ComponentActivity() {
         window.statusBarColor = android.graphics.Color.rgb(13, 11, 19)
         window.navigationBarColor = android.graphics.Color.rgb(13, 11, 19)
         loadCollections()
-        val cloudPrefs = getSharedPreferences("sonicly_cloud", MODE_PRIVATE)
+        val cloudPrefs = secureCloudPrefs()
         cloudToken = cloudPrefs.getString("access_token", "") ?: ""
         cloudEmail = cloudPrefs.getString("email", "") ?: ""
         connectPlayback()
@@ -134,7 +144,7 @@ class MainActivity : ComponentActivity() {
                 if (!result.token.isNullOrBlank()) {
                     cloudToken = result.token
                     cloudEmail = result.email ?: email
-                    getSharedPreferences("sonicly_cloud", MODE_PRIVATE).edit()
+                    secureCloudPrefs().edit()
                         .putString("access_token", cloudToken).putString("email", cloudEmail).apply()
                 }
                 cloudMessage = result.message
@@ -200,7 +210,7 @@ class MainActivity : ComponentActivity() {
     private fun logoutCloud() {
         cloudToken = ""
         cloudEmail = ""
-        getSharedPreferences("sonicly_cloud", MODE_PRIVATE).edit().clear().apply()
+        secureCloudPrefs().edit().clear().apply()
         cloudMessage = "Signed out. Your local music and playlists remain on this phone."
     }
 
