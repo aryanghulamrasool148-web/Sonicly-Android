@@ -71,7 +71,7 @@ internal object SoniclySocial {
 
     suspend fun friends(token: String): JSONArray = withContext(Dispatchers.IO) {
         val id = userId(token)
-        JSONArray(request("/rest/v1/sonicly_friendships?select=user_id,friend_id,status,friend_name,friend_email,blocked&status=eq.accepted&or=(user_id.eq.$id,friend_id.eq.$id)", "GET", token))
+        JSONArray(request("/rest/v1/sonicly_friendships?select=user_id,friend_id,status,friend_name,friend_email,blocked&status=eq.accepted&user_id=eq." + id, "GET", token))
     }
 
     suspend fun sendMessage(token: String, recipientId: String, body: String): String = withContext(Dispatchers.IO) {
@@ -131,6 +131,13 @@ internal object SoniclySocial {
     suspend fun groupConversation(token: String, groupId: String): JSONArray = withContext(Dispatchers.IO) {
         JSONArray(request("/rest/v1/sonicly_group_messages?select=id,group_id,from_user_id,body,media_path,media_type,created_at&group_id=eq." + groupId + "&order=created_at.asc&limit=200", "GET", token))
     }
+
+    suspend fun addGroupMember(token: String, groupId: String, memberId: String): String = withContext(Dispatchers.IO) {
+        request("/rest/v1/sonicly_group_members", "POST", token,
+            JSONObject().put("group_id", groupId).put("user_id", memberId).put("role", "member"), "return=minimal")
+        "Friend added to group."
+    }
+
 
     suspend fun saveLyrics(token: String, trackId: String, lyrics: String): String = withContext(Dispatchers.IO) {
         val id = userId(token)
