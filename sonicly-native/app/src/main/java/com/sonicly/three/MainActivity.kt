@@ -111,7 +111,7 @@ class MainActivity : ComponentActivity() {
                     { showFullPlayer = false }, { showCreatePlaylist = true }, { favorites = favorites + it.id; saveCollections() },
                     { favorites = favorites - it.id; saveCollections() }, { showAddToPlaylist = it },
                     { name -> createPlaylist(name) }, { name, track -> addToPlaylist(name, track) },
-                    { name -> deletePlaylist(name) }, { queue, track -> playTrack(track, queue) },
+                    { name -> deletePlaylist(name) }, { name -> sharePlaylist(name) }, { queue, track -> playTrack(track, queue) },
                     playbackPosition, playbackDuration, { position -> controller?.seekTo(position) },
                     shuffleEnabled, { controller?.shuffleModeEnabled = !shuffleEnabled }, { controller?.repeatMode = when (repeatMode) { Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL; Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE; else -> Player.REPEAT_MODE_OFF } }, repeatMode,
                     eqAvailable, { band, level -> applyEqualizer(band, level) }, { strength -> applyBass(strength) }, { preset -> applyReverb(preset) },
@@ -202,6 +202,28 @@ class MainActivity : ComponentActivity() {
         cloudMessage = "Signed out. Your local music and playlists remain on this phone."
     }
 
+    private fun sharePlaylist(name: String) {
+        if (cloudToken.isBlank()) { cloudMessage = "Sign in to Sonicly Cloud before sharing playlists."; return }
+        val ids = playlists[name] ?: emptyList()
+        val metadata = JSONArray()
+        ids.forEach { id ->
+            val track = tracks.firstOrNull { it.id == id } ?: return@forEach
+            metadata.put(JSONObject().put("id", track.id.toString()).put("title", track.title).put("artist", track.artist).put("album", track.album))
+        }
+        cloudBusy = true
+        cloudMessage = "Syncing playlist and creating an invite…"
+        lifecycleScope.launch {
+            try {
+                val prefs = getSharedPreferences("sonicly_cloud_playlists", MODE_PRIVATE)
+                val existingId = prefs.getString(name, null)
+                val cloudId = SoniclySocial.syncCloudPlaylist(cloudToken, name, metadata, existingId)
+                prefs.edit().putString(name, cloudId).apply()
+                val code = SoniclySocial.createPlaylistInvite(cloudToken, cloudId)
+                cloudMessage = "Playlist synced. Share this invite code: " + code
+            } catch (e: Exception) { cloudMessage = e.message ?: "Playlist sync failed." }
+            finally { cloudBusy = false }
+        }
+    }
     private fun loadCollections() {
         val prefs = getSharedPreferences("sonicly_library", MODE_PRIVATE)
         favorites = prefs.getString("favorites", "")!!.split(",").filter { it.isNotBlank() }.mapNotNull { it.toLongOrNull() }.toSet()
@@ -402,7 +424,7 @@ private fun SoniclyApp(
     onPlay: (MusicTrack) -> Unit, onToggle: () -> Unit, onPrevious: () -> Unit, onNext: () -> Unit, onScan: () -> Unit,
     onOpenPlayer: () -> Unit, onClosePlayer: () -> Unit, onCreatePlaylist: () -> Unit,
     onFavorite: (MusicTrack) -> Unit, onUnfavorite: (MusicTrack) -> Unit, onAdd: (MusicTrack) -> Unit,
-    onCreate: (String) -> Unit, onAddToPlaylist: (String, MusicTrack) -> Unit, onDeletePlaylist: (String) -> Unit,
+    onCreate: (String) -> Unit, onAddToPlaylist: (String, MusicTrack) -> Unit, onDeletePlaylist: (String) -> Unit, onSharePlaylist: (String) -> Unit,
     onPlayChosen: (List<MusicTrack>, MusicTrack) -> Unit, position: Long, duration: Long, onSeek: (Long) -> Unit, shuffleEnabled: Boolean, onShuffle: () -> Unit, onRepeat: () -> Unit, repeatMode: Int, eqAvailable: Boolean,
     onEqBand: (Int, Int) -> Unit, onBass: (Int) -> Unit, onReverb: (Short) -> Unit,
     cloudEmail: String, cloudToken: String, cloudMessage: String, cloudBusy: Boolean,
@@ -505,6 +527,7 @@ private fun SoniclyApp(
                                 Text(name, color = Color.White, fontWeight = FontWeight.SemiBold)
                                 Text("${playlists[name]?.size ?: 0} songs", color = Muted, fontSize = 12.sp)
                             }
+                            IconButton(onClick = { onSharePlaylist(name) }) { Icon(Icons.Default.Share, "Sync and share playlist", tint = Purple) }
                             IconButton(onClick = { onDeletePlaylist(name) }) { Icon(Icons.Default.DeleteOutline, "Delete playlist", tint = Muted) }
                         }
                     }
