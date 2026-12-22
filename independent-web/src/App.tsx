@@ -251,7 +251,7 @@ async function loadMessages(friendId:string){
     artist:String(song.artist||'Unknown artist'),url:String(song.uri).startsWith('content://')?String(song.uri):Capacitor.convertFileSrc(String(song.uri)),
     duration:Number(song.duration||0)/1000,source:'device' as const
    }));
-   const newlyFound=found.filter(t=>!tracks.some(existing=>existing.id===t.id));setTracks(old=>[...old.filter(track=>track.source!=='device'),...found]);if(newlyFound.length)setRecentlyAddedIds(old=>[...newlyFound.map(t=>t.id),...old.filter(id=>!newlyFound.some(t=>t.id===id))].slice(0,200));
+   const newlyFound:Track[]=found.filter((t:Track)=>!tracks.some((existing:Track)=>existing.id===t.id));setTracks(old=>[...old.filter(track=>track.source!=='device'),...found]);if(newlyFound.length)setRecentlyAddedIds(old=>[...newlyFound.map((t:Track)=>t.id),...old.filter(id=>!newlyFound.some((t:Track)=>t.id===id))].slice(0,200));
    setNotice(found.length?('Found '+found.length+' songs on your phone. No importing or copying needed.'):'No audio files were found. Check that your songs are visible in the phone Music app.');
   }catch(error){setNotice('Could not scan phone music: '+(error instanceof Error?error.message:'Permission or MediaStore error'))}
   finally{setScanningPhone(false)}
