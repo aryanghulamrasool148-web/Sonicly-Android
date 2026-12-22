@@ -493,7 +493,7 @@ private fun SoniclyApp(
     } else {
     Column(Modifier.fillMaxSize().background(Ink)) {
         if (fullPlayer) {
-            FullPlayer(title, artist, playing, onToggle, onPrevious, onNext, onClosePlayer, position, duration, onSeek, shuffleEnabled, onShuffle, onRepeat, repeatMode, eqAvailable, onEqBand, onBass, onReverb, chapters, onAddChapter, onSeekChapter)
+            FullPlayer(title, artist, playing, onToggle, onPrevious, onNext, onClosePlayer, position, duration, onSeek, shuffleEnabled, onShuffle, onRepeat, repeatMode, eqAvailable, onEqBand, onBass, onReverb, chapters, onAddChapter, onSeekChapter), cloudToken, trackId
         } else {
             Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color(0xFF38254D), Ink))).padding(start = 22.dp, end = 22.dp, top = 20.dp, bottom = 16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -628,8 +628,37 @@ private fun TrackRow(track: MusicTrack, tab: String, favorite: Boolean, selectio
 }
 
 @Composable
-private fun FullPlayer(title: String, artist: String, playing: Boolean, onToggle: () -> Unit, onPrevious: () -> Unit, onNext: () -> Unit, onClose: () -> Unit, position: Long, duration: Long, onSeek: (Long) -> Unit, shuffleEnabled: Boolean, onShuffle: () -> Unit, onRepeat: () -> Unit, repeatMode: Int, eqAvailable: Boolean, onEqBand: (Int, Int) -> Unit, onBass: (Int) -> Unit, onReverb: (Short) -> Unit, chapters: List<MusicChapter>, onAddChapter: (String) -> Unit, onSeekChapter: (Long) -> Unit) {
+private fun FullPlayer(title: String, artist: String, playing: Boolean, onToggle: () -> Unit, onPrevious: () -> Unit, onNext: () -> Unit, onClose: () -> Unit, position: Long, duration: Long, onSeek: (Long) -> Unit, shuffleEnabled: Boolean, onShuffle: () -> Unit, onRepeat: () -> Unit, repeatMode: Int, eqAvailable: Boolean, onEqBand: (Int, Int) -> Unit, onBass: (Int) -> Unit, onReverb: (Short) -> Unit, chapters: List<MusicChapter>, onAddChapter: (String) -> Unit, onSeekChapter: (Long) -> Unit, cloudToken: String, trackId: Long) {
     var showEffects by remember { mutableStateOf(false) }
+    var showLyrics by remember { mutableStateOf(false) }
+    var lyricsText by remember { mutableStateOf("") }
+    var lyricsStatus by remember { mutableStateOf("Lyrics stay on this device until you sync them.") }
+    val playerScope = rememberCoroutineScope()
+    LaunchedEffect(showLyrics, cloudToken, trackId) {
+        if (showLyrics && cloudToken.isNotBlank() && trackId > 0L) {
+            lyricsStatus = "Loading synced lyrics…"
+            try { lyricsText = SoniclySocial.loadLyrics(cloudToken, trackId.toString()) ?: ""; lyricsStatus = "Lyrics loaded from Sonicly Cloud." }
+            catch (e: Exception) { lyricsStatus = e.message ?: "Could not load synced lyrics." }
+        }
+    }
+    if (showLyrics) AlertDialog(onDismissRequest = { showLyrics = false }, title = { Text("Track lyrics") },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(value = lyricsText, onValueChange = { lyricsText = it }, modifier = Modifier.fillMaxWidth().heightIn(min = 180.dp, max = 360.dp), label = { Text("Paste or edit lyrics") })
+            Text(lyricsStatus, color = Purple, fontSize = 12.sp)
+            if (cloudToken.isBlank()) Text("Sign in to Sonicly Cloud to sync lyrics between devices.", color = Muted, fontSize = 12.sp)
+        } }, confirmButton = { Row {
+            TextButton(enabled = cloudToken.isNotBlank() && trackId > 0L, onClick = {
+                playerScope.launch {
+                    lyricsStatus = "Saving lyrics and track information…"
+                    try {
+                        lyricsStatus = SoniclySocial.saveLyrics(cloudToken, trackId.toString(), lyricsText)
+                        SoniclySocial.saveTrackMetadata(cloudToken, trackId.toString(), title, artist, JSONObject().put("source", "MediaStore").put("track_id", trackId.toString()))
+                        lyricsStatus = "Lyrics and track metadata synced."
+                    } catch (e: Exception) { lyricsStatus = e.message ?: "Sync failed." }
+                }
+            }) { Text("Save & sync") }
+            TextButton(onClick = { showLyrics = false }) { Text("Done") }
+        } })
     var showChapters by remember { mutableStateOf(false) }
     var newChapterTitle by remember { mutableStateOf("") }
     if (showChapters) AlertDialog(onDismissRequest = { showChapters = false }, title = { Text("Track chapters") },
@@ -705,6 +734,7 @@ private fun FullPlayer(title: String, artist: String, playing: Boolean, onToggle
         Spacer(Modifier.height(4.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
             TextButton(onClick = { showChapters = true }) { Icon(Icons.Default.Bookmarks, null); Spacer(Modifier.width(6.dp)); Text("Chapters (" + chapters.size + ")") }
+            TextButton(onClick = { showLyrics = true }) { Icon(Icons.Default.Lyrics, null); Spacer(Modifier.width(6.dp)); Text("Lyrics") }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
             IconButton(onClick = onShuffle) { Icon(Icons.Default.Shuffle, "Shuffle", tint = if (shuffleEnabled) Purple else Muted) }
