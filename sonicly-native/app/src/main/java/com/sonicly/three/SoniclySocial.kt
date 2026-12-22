@@ -246,6 +246,19 @@ internal object SoniclySocial {
         if (rows.length() == 0) null else rows.getJSONObject(0).optString("wallpaper_path").takeIf { it.isNotBlank() }
     }
 
+
+    suspend fun syncCloudPlaylist(token: String, name: String, tracks: JSONArray, cloudId: String?): String = withContext(Dispatchers.IO) {
+        val id = userId(token)
+        val row = JSONObject().put("owner_id", id).put("name", name.trim().take(100)).put("track_ids", tracks).put("is_shared", true)
+        if (cloudId.isNullOrBlank()) {
+            val response = request("/rest/v1/sonicly_playlists?select=id", "POST", token, row, "return=representation")
+            JSONArray(response).getJSONObject(0).getString("id")
+        } else {
+            request("/rest/v1/sonicly_playlists?id=eq.$cloudId", "PATCH", token, row, "return=minimal")
+            cloudId
+        }
+    }
+
     suspend fun createPlaylistInvite(token: String, playlistId: String): String = withContext(Dispatchers.IO) {
         val id = userId(token)
         val code = UUID.randomUUID().toString().replace("-", "").take(12).uppercase()
