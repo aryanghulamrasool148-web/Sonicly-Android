@@ -251,7 +251,6 @@ internal fun SoniclySocialCenter(token: String, email: String, onBack: () -> Uni
                     }
                 }
                     }
-                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(enabled = !busy, onClick = { attachmentPicker.launch("*/*") }) { Icon(Icons.Default.AttachFile, "Attach image, video, audio or file", tint = SocialPurple) }
                     IconButton(enabled = !busy, onClick = {
