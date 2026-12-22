@@ -199,6 +199,8 @@ class SoniclyPlaybackPlugin : Plugin() {
             try { context.unregisterReceiver(it) } catch (_: Exception) { }
         }
         progressReceiver = null
+        localStreams.values.forEach { try { it.second.close() } catch (_: Exception) { } }
+        localStreams.clear()
         super.handleOnDestroy()
     }
 }
