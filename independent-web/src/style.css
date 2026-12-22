@@ -851,3 +851,15 @@ html body .full-player .full-player-tools button{
 .library-stats-strip b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:700 16px Manrope;color:var(--cream)}
 .library-stats-strip small{font-size:10px;color:var(--muted)}
 @media(max-width:480px){.library-stats-strip{gap:6px}.library-stats-strip>div{padding:10px 8px}.library-stats-strip b{font-size:13px}.library-sort-row select{max-width:150px}}
+
+/* Sonicly 3.0 · custom track artwork editor */
+.track-cover{overflow:hidden}
+.track-cover img{width:100%;height:100%;object-fit:cover;display:block}
+.track-edit-modal{display:grid;gap:12px}
+.track-edit-modal .field{display:grid;gap:6px;color:var(--muted);font-size:12px}
+.track-edit-modal .field input{width:100%;min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:9px;background:var(--panel);color:var(--cream)}
+.track-artwork-picker{width:150px;height:150px;justify-self:center;display:grid;place-items:center;overflow:hidden;border:1px dashed var(--line);border-radius:14px;background:var(--panel);color:var(--muted)}
+.track-artwork-picker img{width:100%;height:100%;object-fit:cover}
+.track-artwork-picker span{display:grid;justify-items:center;gap:8px;font-size:12px}
+.track-artwork-picker svg{width:28px;height:28px;color:var(--accent)}
+.track-artwork-picker small{font-size:10px;color:var(--muted)}
