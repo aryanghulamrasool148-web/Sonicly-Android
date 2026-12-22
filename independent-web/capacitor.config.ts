@@ -1,8 +1,8 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
-  appId: 'com.sonicly.app',
-  appName: 'Sonicly',
+  appId: 'com.sonicly.three',
+  appName: 'Sonicly 3.0',
   webDir: 'dist',
   bundledWebRuntime: false,
   android: {
