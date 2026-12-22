@@ -1,5 +1,7 @@
 package com.sonicly.three
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.MediaRecorder
@@ -10,11 +12,13 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -23,12 +27,19 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.net.URL
 import org.json.JSONArray
 import org.json.JSONObject
+
+private suspend fun loadSocialImage(url: String): Bitmap? = withContext(Dispatchers.IO) { try { URL(url).openStream().use { BitmapFactory.decodeStream(it) } } catch (_: Exception) { null } }
 
 private val SocialInk = Color(0xFF0D0B13)
 private val SocialPanel = Color(0xFF1B1723)
@@ -62,6 +73,8 @@ internal fun SoniclySocialCenter(token: String, email: String, onBack: () -> Uni
     var voiceFile by remember { mutableStateOf<File?>(null) }
     var isRecording by remember { mutableStateOf(false) }
     var mediaLinks by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var avatarBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var wallpaperBitmap by remember { mutableStateOf<Bitmap?>(null) }
 
     fun runTask(task: suspend () -> Unit) {
         if (token.isBlank()) { status = "Sign in through Sonicly Cloud before using Social."; return }
