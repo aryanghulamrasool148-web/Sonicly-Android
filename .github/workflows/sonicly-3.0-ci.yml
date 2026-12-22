@@ -237,8 +237,9 @@ jobs:
                   continue
               updated = source
               updated = re.sub(
-                  r'(<item\\s+name="windowSplashScreenAnimatedIcon">)[^<]*(</item>)',
-                  r'\\g<1>@drawable/sonicly3_splash_icon\\g<2>', updated
+                  r'(<item[ ]+name="windowSplashScreenAnimatedIcon">)[^<]*(</item>)',
+                  lambda match: match.group(1) + "@drawable/sonicly3_splash_icon" + match.group(2),
+                  updated
               )
               updated = updated.replace("@drawable/splash", "@drawable/sonicly3_splash_icon")
               if updated != source:
