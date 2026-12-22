@@ -287,7 +287,7 @@ async function loadMessages(friendId:string){
   setBusy(true);setNotice('Downloading licensed audio…');
   try{
    const response=await fetch(item.audioUrl);if(!response.ok)throw new Error('Source returned '+response.status);
-   const blob=await response.blob();if(!blob.type.startsWith('audio/')||blob.size===0)throw new Error('The source did not return an audio file.');
+   const blob=await response.blob();if(blob.size===0||(!blob.type.startsWith('audio/')&&!/\.(mp3|ogg|oga|flac|wav|m4a)(?:[?#]|$)/i.test(item.audioUrl)))throw new Error('The source did not return a supported audio file.');
    if(blob.size>500*1024*1024)throw new Error('This track exceeds the 500 MB local download limit.');
    const id=crypto.randomUUID();let nativeUri:string|undefined;
    if(Capacitor.isNativePlatform()){
@@ -300,7 +300,7 @@ async function loadMessages(friendId:string){
     }
     nativeUri=(await SoniclyPlayback.finishLocalFile({id})).uri;
    }
-   const ext=(blob.type.split('/')[1]||'mp3').replace(/[^a-z0-9]/gi,'')||'mp3';
+   const ext=(item.audioUrl.match(/\.(mp3|ogg|oga|flac|wav|m4a)(?:[?#]|$)/i)?.[1]||blob.type.split('/')[1]||'mp3').replace(/[^a-z0-9]/gi,'')||'mp3';
    await saveLocalAudio({id,title:item.title,artist:item.artist,duration:item.duration,blob:nativeUri?null:blob,fileName:'licensed-track.'+ext,nativeUri});
    const url=nativeUri?Capacitor.convertFileSrc(nativeUri):URL.createObjectURL(blob);
    const track:Track={id,title:item.title,artist:item.artist,url,duration:item.duration,source:'local',nativeUri,license:item.license};
