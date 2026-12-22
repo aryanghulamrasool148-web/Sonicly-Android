@@ -62,6 +62,7 @@ class MainActivity : ComponentActivity() {
     private var showAddToPlaylist by mutableStateOf<MusicTrack?>(null)
     private var playlists by mutableStateOf<Map<String, List<Long>>>(emptyMap())
     private var favorites by mutableStateOf<Set<Long>>(emptySet())
+    private var recentlyPlayed by mutableStateOf<List<Long>>(emptyList())
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { if (it) scanMusic() }
 
@@ -77,7 +78,7 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(colorScheme = darkColorScheme(background = Ink, surface = Panel, primary = Purple, onBackground = Color.White, onSurface = Color.White)) {
                 SoniclyApp(
                     tracks, query, { query = it }, tab, { tab = it }, selectedPlaylist, { selectedPlaylist = it },
-                    currentTitle, currentArtist, playing, favorites, playlists, showFullPlayer,
+                    currentTitle, currentArtist, playing, favorites, playlists, recentlyPlayed, showFullPlayer,
                     { playTrack(it) }, { togglePlayback() }, { controller?.seekToPreviousMediaItem() },
                     { controller?.seekToNextMediaItem() }, { scanMusic() }, { showFullPlayer = true },
                     { showFullPlayer = false }, { showCreatePlaylist = true }, { favorites = favorites + it.id; saveCollections() },
@@ -92,6 +93,7 @@ class MainActivity : ComponentActivity() {
     private fun loadCollections() {
         val prefs = getSharedPreferences("sonicly_library", MODE_PRIVATE)
         favorites = prefs.getString("favorites", "")!!.split(",").filter { it.isNotBlank() }.mapNotNull { it.toLongOrNull() }.toSet()
+        recentlyPlayed = prefs.getString("recently_played", "")!!.split(",").filter { it.isNotBlank() }.mapNotNull { it.toLongOrNull() }.distinct().take(100)
         val saved = mutableMapOf<String, List<Long>>()
         try {
             val json = JSONArray(prefs.getString("playlists", "[]"))
@@ -114,7 +116,7 @@ class MainActivity : ComponentActivity() {
             item.put("ids", array)
             json.put(item)
         }
-        prefs.edit().putString("playlists", json.toString()).putString("favorites", favorites.joinToString(",")).apply()
+        prefs.edit().putString("playlists", json.toString()).putString("favorites", favorites.joinToString(",")).putString("recently_played", recentlyPlayed.joinToString(",")).apply()
     }
 
     private fun createPlaylist(name: String) {
@@ -177,6 +179,8 @@ class MainActivity : ComponentActivity() {
 
     private fun playTrack(track: MusicTrack, queueTracks: List<MusicTrack> = tracks) {
         val c = controller ?: return
+        recentlyPlayed = (listOf(track.id) + recentlyPlayed.filterNot { it == track.id }).take(100)
+        saveCollections()
         val queue = queueTracks.map { item ->
             MediaItem.Builder().setMediaId(item.id.toString()).setUri(item.uri)
                 .setMediaMetadata(MediaMetadata.Builder().setTitle(item.title).setArtist(item.artist).setAlbumTitle(item.album).build()).build()
@@ -203,7 +207,7 @@ class MainActivity : ComponentActivity() {
 private fun SoniclyApp(
     tracks: List<MusicTrack>, query: String, onQuery: (String) -> Unit, tab: String, onTab: (String) -> Unit,
     selectedPlaylist: String?, onSelectedPlaylist: (String?) -> Unit, title: String, artist: String, playing: Boolean,
-    favorites: Set<Long>, playlists: Map<String, List<Long>>, fullPlayer: Boolean,
+    favorites: Set<Long>, playlists: Map<String, List<Long>>, recentlyPlayed: List<Long>, fullPlayer: Boolean,
     onPlay: (MusicTrack) -> Unit, onToggle: () -> Unit, onPrevious: () -> Unit, onNext: () -> Unit, onScan: () -> Unit,
     onOpenPlayer: () -> Unit, onClosePlayer: () -> Unit, onCreatePlaylist: () -> Unit,
     onFavorite: (MusicTrack) -> Unit, onUnfavorite: (MusicTrack) -> Unit, onAdd: (MusicTrack) -> Unit,
@@ -218,6 +222,7 @@ private fun SoniclyApp(
     val playlistTracks = selectedPlaylist?.let { name -> tracks.filter { it.id in (playlists[name] ?: emptyList()) } }
     val shown = when {
         tab == "Favorites" -> tracks.filter { it.id in favorites }
+        tab == "Recently" -> recentlyPlayed.mapNotNull { id -> tracks.firstOrNull { it.id == id } }
         tab == "Queue" -> tracks
         tab == "Playlists" && selectedPlaylist != null -> playlistTracks ?: emptyList()
         tab == "Albums" -> filtered.distinctBy { it.album }
@@ -254,7 +259,7 @@ private fun SoniclyApp(
                     IconButton(onClick = onScan) { Icon(Icons.Default.Refresh, "Rescan", tint = Color.White) }
                 }
                 Spacer(Modifier.height(20.dp))
-                Text(when (tab) { "Home" -> "Your sound.\nYour space."; "Favorites" -> "Your favorites"; "Playlists" -> selectedPlaylist ?: "Your playlists"; else -> "Explore your music" },
+                Text(when (tab) { "Home" -> "Your sound.\nYour space."; "Favorites" -> "Your favorites"; "Recently" -> "Recently played"; "Playlists" -> selectedPlaylist ?: "Your playlists"; else -> "Explore your music" },
                     color = Color.White, fontSize = 30.sp, lineHeight = 35.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(14.dp))
                 OutlinedTextField(value = query, onValueChange = onQuery, modifier = Modifier.fillMaxWidth(),
@@ -317,7 +322,7 @@ private fun SoniclyApp(
             }
             if (true) {
                 NavigationBar(containerColor = Color(0xFF17131E), contentColor = Purple) {
-                    listOf("Home" to Icons.Default.Home, "Playlists" to Icons.Default.QueueMusic, "Favorites" to Icons.Default.Favorite, "Queue" to Icons.Default.PlaylistPlay).forEach { (name, icon) ->
+                    listOf("Home" to Icons.Default.Home, "Playlists" to Icons.Default.QueueMusic, "Favorites" to Icons.Default.Favorite, "Recently" to Icons.Default.History, "Queue" to Icons.Default.PlaylistPlay).forEach { (name, icon) ->
                         NavigationBarItem(selected = tab == name, onClick = { onTab(name); onSelectedPlaylist(null) }, icon = { Icon(icon, null) }, label = { Text(name) })
                     }
                 }
