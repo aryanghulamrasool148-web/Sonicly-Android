@@ -79,12 +79,48 @@ jobs:
                       <action android:name="android.intent.action.VIEW" />
                       <category android:name="android.intent.category.DEFAULT" />
                       <category android:name="android.intent.category.BROWSABLE" />
-                      <data android:scheme="sonicly" android:host="auth" android:path="/callback" />
+                      <data android:scheme="sonicly3" android:host="auth" android:path="/callback" />
                   </intent-filter>
           """
           if 'android:scheme="sonicly"' not in activity.group(2):
               xml = xml[:activity.end(2)] + intent_filter + xml[activity.end(2):]
           manifest.write_text(xml)
+          PY
+
+
+      - name: Create Sonicly 3.0 Android launcher icons
+        working-directory: independent-web
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          root = Path("android/app/src/main/res")
+          (root / "values").mkdir(parents=True, exist_ok=True)
+          (root / "drawable").mkdir(parents=True, exist_ok=True)
+          (root / "mipmap-anydpi-v26").mkdir(parents=True, exist_ok=True)
+          (root / "mipmap").mkdir(parents=True, exist_ok=True)
+          (root / "values/sonicly3_colors.xml").write_text("""<?xml version="1.0" encoding="utf-8"?>
+          <resources><color name="sonicly3_icon_bg">#171323</color></resources>
+          """)
+          vector = """<?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp" android:height="108dp"
+              android:viewportWidth="108" android:viewportHeight="108">
+              <path android:fillColor="#171323" android:pathData="M54,4a50,50 0,1 0,0 100a50,50 0,1 0,0 -100"/>
+              <path android:fillColor="#A78BFA" android:pathData="M20,48h8v12h-8z M34,34h8v40h-8z M48,25h8v58h-8z M62,37h8v34h-8z M76,47h8v14h-8z"/>
+              <path android:fillColor="#F5F3FF" android:pathData="M44,17h21c11,0 18,6 18,15c0,6 -3,10 -9,13c7,2 11,7 11,14c0,11 -8,18 -20,18H43v-9h21c6,0 10,-3 10,-9c0,-5 -4,-8 -10,-8H52v-9h12c6,0 9,-3 9,-8c0,-5 -3,-8 -9,-8H44z"/>
+          </vector>
+          """
+          (root / "drawable/sonicly3_icon_foreground.xml").write_text(vector)
+          adaptive = """<?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@color/sonicly3_icon_bg"/>
+              <foreground android:drawable="@drawable/sonicly3_icon_foreground"/>
+          </adaptive-icon>
+          """
+          (root / "mipmap-anydpi-v26/ic_launcher.xml").write_text(adaptive)
+          (root / "mipmap-anydpi-v26/ic_launcher_round.xml").write_text(adaptive)
+          (root / "mipmap/ic_launcher.xml").write_text(vector)
+          (root / "mipmap/ic_launcher_round.xml").write_text(vector)
           PY
 
       - name: Build debug APK
