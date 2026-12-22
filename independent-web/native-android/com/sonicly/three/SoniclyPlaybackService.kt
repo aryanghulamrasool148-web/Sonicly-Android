@@ -96,7 +96,7 @@ class SoniclyPlaybackService : MediaSessionService() {
     override fun onDestroy() {
         progressHandler.removeCallbacks(progressTask)
         mediaSession?.run {
-            player.release()
+            this@SoniclyPlaybackService.player?.release()
             release()
         }
         mediaSession = null
