@@ -569,7 +569,7 @@ private fun SoniclyApp(
                 LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     items(shown, key = { it.id }) { track ->
                         TrackRow(track, tab, favorites.contains(track.id), selectionMode, selectedTrackIds.contains(track.id),
-                            { if (selectionMode) selectedTrackIds = if (track.id in selectedTrackIds) selectedTrackIds - track.id else selectedTrackIds + track.id else onPlayChosen(shown, track) },
+                            { if (selectionMode) { selectedTrackIds = if (track.id in selectedTrackIds) selectedTrackIds - track.id else selectedTrackIds + track.id } else onPlayChosen(shown, track) },
                             { if (favorites.contains(track.id)) onUnfavorite(track) else onFavorite(track) },
                             { addDialogTrack = track },
                             { if (!selectionMode) { selectionMode = true; selectedTrackIds = setOf(track.id) } else selectedTrackIds = if (track.id in selectedTrackIds) selectedTrackIds - track.id else selectedTrackIds + track.id })
