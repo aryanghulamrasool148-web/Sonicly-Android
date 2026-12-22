@@ -863,3 +863,8 @@ html body .full-player .full-player-tools button{
 .track-artwork-picker span{display:grid;justify-items:center;gap:8px;font-size:12px}
 .track-artwork-picker svg{width:28px;height:28px;color:var(--accent)}
 .track-artwork-picker small{font-size:10px;color:var(--muted)}
+
+.home-track-art img,.cover-mini img,.vinyl-art img{width:100%;height:100%;object-fit:cover;display:block}
+.home-track-art img{border-radius:inherit}
+.cover-mini img{border-radius:8px}
+.vinyl-art img{border-radius:50%;box-shadow:0 18px 50px #0008}
