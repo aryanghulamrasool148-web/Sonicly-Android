@@ -557,6 +557,16 @@ async function loadMessages(friendId:string){
   }catch(error){setNotice('Backup failed: '+(error instanceof Error?error.message:'network error'))}
   finally{setCloudSyncBusy(false)}
  }
+
+ async function preserveNewerCloudOrLocal(entityType:string,entityId:string,currentRow:any,backupRow:any){
+  if(!currentRow)return false;
+  const currentAt=Date.parse(currentRow.updated_at||currentRow.created_at||'1970-01-01T00:00:00Z');
+  const backupAt=Date.parse(backupRow.updated_at||backupRow.created_at||'1970-01-01T00:00:00Z');
+  const currentPayload=JSON.stringify(currentRow),backupPayload=JSON.stringify(backupRow);
+  if(currentPayload===backupPayload)return false;
+  await supabase.from('sonicly_v3_sync_conflicts').upsert({user_id:user.id,entity_type:entityType,entity_id:entityId,local_data:currentRow,cloud_data:backupRow,local_updated_at:new Date(currentAt).toISOString(),cloud_updated_at:new Date(backupAt).toISOString(),resolution:currentAt>backupAt?'current_wins':'backup_wins'},{onConflict:'user_id,entity_type,entity_id,local_updated_at,cloud_updated_at',ignoreDuplicates:true});
+  return currentAt>backupAt;
+ }
  async function restoreLatestCloudBackup(){
   if(!user?.id||guestMode){setNotice('Sign in to restore a cloud backup.');return}
   setCloudSyncBusy(true);
@@ -564,11 +574,10 @@ async function loadMessages(friendId:string){
    const {data,error}=await supabase.from('sonicly_v3_backups').select('backup_data,created_at').eq('user_id',user.id).order('created_at',{ascending:false}).limit(1).maybeSingle();
    if(error)throw error;if(!data?.backup_data)throw new Error('No cloud backup exists yet.');
    const backup=data.backup_data as any;
-   const {error:plError}=await supabase.from('sonicly_playlists').upsert((backup.playlists||[]).filter((p:any)=>p.owner_id===user.id),{onConflict:'id'});
-   if(plError)throw plError;
-   for(const row of backup.chapters||[])if(row.owner_id===user.id){const {error:e}=await supabase.from('sonicly_track_chapters').upsert(row,{onConflict:'track_id'});if(e)throw e}
-   for(const row of backup.lyrics||[])if(row.owner_id===user.id){const {error:e}=await supabase.from('sonicly_v3_track_lyrics').upsert(row,{onConflict:'owner_id,track_id'});if(e)throw e}
-   for(const row of backup.metadata||[])if(row.owner_id===user.id){const {error:e}=await supabase.from('sonicly_v3_track_metadata').upsert(row,{onConflict:'owner_id,track_id'});if(e)throw e}
+   for(const row of backup.playlists||[])if(row.owner_id===user.id){const {data:currentRow,error:readError}=await supabase.from('sonicly_playlists').select('*').eq('id',row.id).eq('owner_id',user.id).maybeSingle();if(readError)throw readError;if(await preserveNewerCloudOrLocal('playlist',row.id,currentRow,row))continue;const {error:e}=await supabase.from('sonicly_playlists').upsert(row,{onConflict:'id'});if(e)throw e}
+   for(const row of backup.chapters||[])if(row.owner_id===user.id){const {data:currentRow,error:readError}=await supabase.from('sonicly_track_chapters').select('*').eq('track_id',row.track_id).maybeSingle();if(readError)throw readError;if(await preserveNewerCloudOrLocal('chapters',row.track_id,currentRow,row))continue;const {error:e}=await supabase.from('sonicly_track_chapters').upsert(row,{onConflict:'track_id'});if(e)throw e}
+   for(const row of backup.lyrics||[])if(row.owner_id===user.id){const {data:currentRow,error:readError}=await supabase.from('sonicly_v3_track_lyrics').select('*').eq('owner_id',user.id).eq('track_id',row.track_id).maybeSingle();if(readError)throw readError;if(await preserveNewerCloudOrLocal('lyrics',row.track_id,currentRow,row))continue;const {error:e}=await supabase.from('sonicly_v3_track_lyrics').upsert(row,{onConflict:'owner_id,track_id'});if(e)throw e}
+   for(const row of backup.metadata||[])if(row.owner_id===user.id){const {data:currentRow,error:readError}=await supabase.from('sonicly_v3_track_metadata').select('*').eq('owner_id',user.id).eq('track_id',row.track_id).maybeSingle();if(readError)throw readError;if(await preserveNewerCloudOrLocal('track_metadata',row.track_id,currentRow,row))continue;const {error:e}=await supabase.from('sonicly_v3_track_metadata').upsert(row,{onConflict:'owner_id,track_id'});if(e)throw e}
    for(const row of backup.savedTracks||[])if(row.id&&row.storage_path){const {error:e}=await supabase.from('sonicly_saved_tracks').upsert({...row,owner_id:user.id},{onConflict:'id'});if(e)throw e}
    if(Array.isArray(backup.localPlaylists))setPlaylists(old=>[...old.filter(p=>p.owner_id),...backup.localPlaylists]);
    if(backup.trackEdits)setTrackEdits(backup.trackEdits);
