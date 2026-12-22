@@ -183,9 +183,17 @@ class MainActivity : ComponentActivity() {
     private fun attachAudioEffects(sessionId: Int) {
         try {
             eq?.release(); bass?.release(); reverb?.release()
-            eq = Equalizer(0, sessionId).apply { enabled = true }
-            bass = BassBoost(0, sessionId).apply { enabled = true }
-            reverb = PresetReverb(0, sessionId).apply { enabled = true }
+            eq = Equalizer(0, sessionId).apply {
+                val prefs = getSharedPreferences("sonicly_audio", MODE_PRIVATE)
+                for (band in 0 until numberOfBands.toInt()) {
+                    val saved = prefs.getInt("band_$band", 0)
+                    val range = bandLevelRange
+                    setBandLevel(band.toShort(), saved.coerceIn(range[0].toInt(), range[1].toInt()).toShort())
+                }
+                enabled = true
+            }
+            bass = BassBoost(0, sessionId).apply { setStrength(getSharedPreferences("sonicly_audio", MODE_PRIVATE).getInt("bass", 0).coerceIn(0, 1000).toShort()); enabled = true }
+            reverb = PresetReverb(0, sessionId).apply { preset = getSharedPreferences("sonicly_audio", MODE_PRIVATE).getInt("reverb", 0).toShort().coerceIn(0, 6); enabled = true }
             eqAvailable = true
         } catch (_: Exception) { eqAvailable = false }
     }
@@ -193,16 +201,21 @@ class MainActivity : ComponentActivity() {
     private fun applyEqualizer(band: Int, level: Int) {
         try {
             val effect = eq ?: return
-            if (band in 0 until effect.numberOfBands.toInt()) effect.setBandLevel(band.toShort(), level.toShort())
+            if (band in 0 until effect.numberOfBands.toInt()) {
+                val range = effect.bandLevelRange
+                val safe = level.coerceIn(range[0].toInt(), range[1].toInt())
+                effect.setBandLevel(band.toShort(), safe.toShort())
+                getSharedPreferences("sonicly_audio", MODE_PRIVATE).edit().putInt("band_$band", safe).apply()
+            }
         } catch (_: Exception) { }
     }
 
     private fun applyBass(strength: Int) {
-        try { bass?.setStrength(strength.coerceIn(0, 1000).toShort()) } catch (_: Exception) { }
+        try { val safe = strength.coerceIn(0, 1000); bass?.setStrength(safe.toShort()); getSharedPreferences("sonicly_audio", MODE_PRIVATE).edit().putInt("bass", safe).apply() } catch (_: Exception) { }
     }
 
     private fun applyReverb(preset: Short) {
-        try { reverb?.preset = preset } catch (_: Exception) { }
+        try { val safe = preset.toInt().coerceIn(0, 6).toShort(); reverb?.preset = safe; getSharedPreferences("sonicly_audio", MODE_PRIVATE).edit().putInt("reverb", safe.toInt()).apply() } catch (_: Exception) { }
     }
 
     private fun scanMusic() {
@@ -427,7 +440,7 @@ private fun FullPlayer(title: String, artist: String, playing: Boolean, onToggle
                 levels.forEachIndexed { index, value ->
                     Column {
                         Text(listOf("60 Hz", "230 Hz", "910 Hz", "3.6 kHz", "14 kHz")[index], fontSize = 12.sp)
-                        Slider(value = value, onValueChange = { v -> levels[index] = v; onEqBand(index, (v * 150).toInt()) }, valueRange = -1f..1f)
+                        Slider(value = value, onValueChange = { v -> levels[index] = v; onEqBand(index, (v * 1500).toInt()) }, valueRange = -1f..1f)
                     }
                 }
                 Text("Bass boost", fontWeight = FontWeight.Bold)
