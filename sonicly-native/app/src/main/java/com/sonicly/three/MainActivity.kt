@@ -217,7 +217,7 @@ private fun SoniclyApp(
     val filtered = tracks.filter { it.title.contains(query, true) || it.artist.contains(query, true) || it.album.contains(query, true) }
     val playlistTracks = selectedPlaylist?.let { name -> tracks.filter { it.id in (playlists[name] ?: emptyList()) } }
     val shown = when {
-        tab == "Favorites" -> tracks.filter { it.id in favorites }
+        tab == "Favorites" -> tracks.filter { it.id in favorites }\n        tab == "Queue" -> tracks
         tab == "Playlists" && selectedPlaylist != null -> playlistTracks ?: emptyList()
         tab == "Albums" -> filtered.distinctBy { it.album }
         tab == "Artists" -> filtered.distinctBy { it.artist }
@@ -292,8 +292,8 @@ private fun SoniclyApp(
                 if (tab != "Favorites" && tab != "Playlists") {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text(if (tab == "Home") "Your library" else "Browse ${tab.lowercase()}", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                            Text("${shown.size} items on this device", color = Muted, fontSize = 12.sp)
+                            Text(if (tab == "Home") "Your library" else if (tab == "Queue") "Up next" else "Browse ${tab.lowercase()}", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                            Text(if (tab == "Queue") "${shown.size} tracks in the play queue" else "${shown.size} items on this device", color = Muted, fontSize = 12.sp)
                         }
                         TextButton(onClick = onScan) { Text("SCAN", color = Purple, fontWeight = FontWeight.Bold) }
                     }
@@ -316,7 +316,7 @@ private fun SoniclyApp(
             }
             if (true) {
                 NavigationBar(containerColor = Color(0xFF17131E), contentColor = Purple) {
-                    listOf("Home" to Icons.Default.Home, "Playlists" to Icons.Default.QueueMusic, "Favorites" to Icons.Default.Favorite).forEach { (name, icon) ->
+                    listOf("Home" to Icons.Default.Home, "Playlists" to Icons.Default.QueueMusic, "Favorites" to Icons.Default.Favorite, "Queue" to Icons.Default.PlaylistPlay).forEach { (name, icon) ->
                         NavigationBarItem(selected = tab == name, onClick = { onTab(name); onSelectedPlaylist(null) }, icon = { Icon(icon, null) }, label = { Text(name) })
                     }
                 }
