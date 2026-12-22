@@ -93,14 +93,15 @@ jobs:
           main = next((app / "src/main/java").rglob("MainActivity.java"), None)
           if main is None:
               raise SystemExit("Capacitor MainActivity.java was not generated")
-          main.write_text("""package com.sonicly.three;
-          import android.os.Bundle;
-          import com.getcapacitor.BridgeActivity;
-          public class MainActivity extends BridgeActivity {
-              @Override
-              public void onCreate(Bundle savedInstanceState) {
-                  registerPlugin(SoniclyPlaybackPlugin.class);
-                  super.onCreate(savedInstanceState);
+          main.unlink()
+          kotlin_main = main.with_suffix(".kt")
+          kotlin_main.write_text("""package com.sonicly.three
+          import android.os.Bundle
+          import com.getcapacitor.BridgeActivity
+          class MainActivity : BridgeActivity() {
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  registerPlugin(SoniclyPlaybackPlugin::class.java)
+                  super.onCreate(savedInstanceState)
               }
           }
           """)
