@@ -65,12 +65,12 @@ jobs:
           gradle = app / "build.gradle"
           text = gradle.read_text()
           if "androidx.media3:media3-exoplayer" not in text:
-              match = re.search(r"dependencies\\s*\\{", text)
+              match = re.search(r"dependencies\s*\{", text)
               if not match:
                   raise SystemExit("Could not find app Gradle dependencies block")
               deps = (
-                  '\\n    implementation "androidx.media3:media3-exoplayer:1.6.1"'
-                  '\\n    implementation "androidx.media3:media3-session:1.6.1"\\n'
+                  '\n    implementation "androidx.media3:media3-exoplayer:1.6.1"'
+                  '\n    implementation "androidx.media3:media3-session:1.6.1"\n'
               )
               text = text[:match.end()] + deps + text[match.end():]
               gradle.write_text(text)
@@ -88,7 +88,7 @@ jobs:
                       </intent-filter>
                   </service>
               '''
-              xml = xml.replace("</application>", service + "\\n</application>", 1)
+              xml = xml.replace("</application>", service + "\n</application>", 1)
               manifest.write_text(xml)
           main = next((app / "src/main/java").rglob("MainActivity.java"), None)
           if main is None:
