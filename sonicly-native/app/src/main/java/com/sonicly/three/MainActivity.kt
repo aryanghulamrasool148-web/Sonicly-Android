@@ -63,6 +63,7 @@ class MainActivity : ComponentActivity() {
     private var playlists by mutableStateOf<Map<String, List<Long>>>(emptyMap())
     private var favorites by mutableStateOf<Set<Long>>(emptySet())
     private var recentlyPlayed by mutableStateOf<List<Long>>(emptyList())
+    private var queueIds by mutableStateOf<List<Long>>(emptyList())
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { if (it) scanMusic() }
 
@@ -78,7 +79,7 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(colorScheme = darkColorScheme(background = Ink, surface = Panel, primary = Purple, onBackground = Color.White, onSurface = Color.White)) {
                 SoniclyApp(
                     tracks, query, { query = it }, tab, { tab = it }, selectedPlaylist, { selectedPlaylist = it },
-                    currentTitle, currentArtist, playing, favorites, playlists, recentlyPlayed, showFullPlayer,
+                    currentTitle, currentArtist, playing, favorites, playlists, recentlyPlayed, queueIds, showFullPlayer,
                     { playTrack(it) }, { togglePlayback() }, { controller?.seekToPreviousMediaItem() },
                     { controller?.seekToNextMediaItem() }, { scanMusic() }, { showFullPlayer = true },
                     { showFullPlayer = false }, { showCreatePlaylist = true }, { favorites = favorites + it.id; saveCollections() },
@@ -179,6 +180,7 @@ class MainActivity : ComponentActivity() {
 
     private fun playTrack(track: MusicTrack, queueTracks: List<MusicTrack> = tracks) {
         val c = controller ?: return
+        queueIds = queueTracks.map { it.id }
         recentlyPlayed = (listOf(track.id) + recentlyPlayed.filterNot { it == track.id }).take(100)
         saveCollections()
         val queue = queueTracks.map { item ->
@@ -207,7 +209,7 @@ class MainActivity : ComponentActivity() {
 private fun SoniclyApp(
     tracks: List<MusicTrack>, query: String, onQuery: (String) -> Unit, tab: String, onTab: (String) -> Unit,
     selectedPlaylist: String?, onSelectedPlaylist: (String?) -> Unit, title: String, artist: String, playing: Boolean,
-    favorites: Set<Long>, playlists: Map<String, List<Long>>, recentlyPlayed: List<Long>, fullPlayer: Boolean,
+    favorites: Set<Long>, playlists: Map<String, List<Long>>, recentlyPlayed: List<Long>, queueIds: List<Long>, fullPlayer: Boolean,
     onPlay: (MusicTrack) -> Unit, onToggle: () -> Unit, onPrevious: () -> Unit, onNext: () -> Unit, onScan: () -> Unit,
     onOpenPlayer: () -> Unit, onClosePlayer: () -> Unit, onCreatePlaylist: () -> Unit,
     onFavorite: (MusicTrack) -> Unit, onUnfavorite: (MusicTrack) -> Unit, onAdd: (MusicTrack) -> Unit,
@@ -223,6 +225,7 @@ private fun SoniclyApp(
     val shown = when {
         tab == "Favorites" -> tracks.filter { it.id in favorites }
         tab == "Recently" -> recentlyPlayed.mapNotNull { id -> tracks.firstOrNull { it.id == id } }
+        tab == "Queue" -> queueIds.mapNotNull { id -> tracks.firstOrNull { it.id == id } }
         tab == "Queue" -> tracks
         tab == "Playlists" && selectedPlaylist != null -> playlistTracks ?: emptyList()
         tab == "Albums" -> filtered.distinctBy { it.album }
