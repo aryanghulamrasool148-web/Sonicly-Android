@@ -33,6 +33,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -398,7 +399,7 @@ private fun SoniclyApp(
             text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(if (cloudEmail.isBlank()) "Guest mode — sign in to back up your playlists and listening library." else "Signed in: $cloudEmail")
                 OutlinedTextField(value = cloudEmailInput, onValueChange = { cloudEmailInput = it }, label = { Text("Email") }, singleLine = true)
-                OutlinedTextField(value = cloudPasswordInput, onValueChange = { cloudPasswordInput = it }, label = { Text("Password") }, singleLine = true)
+                OutlinedTextField(value = cloudPasswordInput, onValueChange = { cloudPasswordInput = it }, label = { Text("Password") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
                 Text(cloudMessage, color = Purple, fontSize = 12.sp)
                 if (cloudBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
             } },
