@@ -6,6 +6,9 @@ import android.content.ContentUris
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.media.audiofx.Equalizer
+import android.media.audiofx.BassBoost
+import android.media.audiofx.PresetReverb
 import android.provider.MediaStore
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -64,6 +67,10 @@ class MainActivity : ComponentActivity() {
     private var favorites by mutableStateOf<Set<Long>>(emptySet())
     private var recentlyPlayed by mutableStateOf<List<Long>>(emptyList())
     private var queueIds by mutableStateOf<List<Long>>(emptyList())
+    private var eq by mutableStateOf<Equalizer?>(null)
+    private var bass by mutableStateOf<BassBoost?>(null)
+    private var reverb by mutableStateOf<PresetReverb?>(null)
+    private var eqAvailable by mutableStateOf(false)
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { if (it) scanMusic() }
 
@@ -85,7 +92,8 @@ class MainActivity : ComponentActivity() {
                     { showFullPlayer = false }, { showCreatePlaylist = true }, { favorites = favorites + it.id; saveCollections() },
                     { favorites = favorites - it.id; saveCollections() }, { showAddToPlaylist = it },
                     { name -> createPlaylist(name) }, { name, track -> addToPlaylist(name, track) },
-                    { name -> deletePlaylist(name) }, { queue, track -> playTrack(track, queue) }
+                    { name -> deletePlaylist(name) }, { queue, track -> playTrack(track, queue) },
+                    eqAvailable, { band, level -> applyEqualizer(band, level) }, { strength -> applyBass(strength) }, { preset -> applyReverb(preset) }
                 )
             }
         }
@@ -147,6 +155,7 @@ class MainActivity : ComponentActivity() {
             try {
                 val c = controllerFuture?.get() ?: return@addListener
                 controller = c
+                attachAudioEffects(c.audioSessionId)
                 c.addListener(object : Player.Listener {
                     override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
                     override fun onMediaMetadataChanged(metadata: MediaMetadata) {
@@ -156,6 +165,31 @@ class MainActivity : ComponentActivity() {
                 })
             } catch (_: Exception) { currentTitle = "Player unavailable" }
         }, ContextCompat.getMainExecutor(this))
+    }
+
+    private fun attachAudioEffects(sessionId: Int) {
+        try {
+            eq?.release(); bass?.release(); reverb?.release()
+            eq = Equalizer(0, sessionId).apply { enabled = true }
+            bass = BassBoost(0, sessionId).apply { enabled = true }
+            reverb = PresetReverb(0, sessionId).apply { enabled = true }
+            eqAvailable = true
+        } catch (_: Exception) { eqAvailable = false }
+    }
+
+    private fun applyEqualizer(band: Int, level: Int) {
+        try {
+            val effect = eq ?: return
+            if (band in 0 until effect.numberOfBands.toInt()) effect.setBandLevel(band.toShort(), level.toShort())
+        } catch (_: Exception) { }
+    }
+
+    private fun applyBass(strength: Int) {
+        try { bass?.setStrength(strength.coerceIn(0, 1000).toShort()) } catch (_: Exception) { }
+    }
+
+    private fun applyReverb(preset: Short) {
+        try { reverb?.preset = preset } catch (_: Exception) { }
     }
 
     private fun scanMusic() {
@@ -201,6 +235,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         controllerFuture?.let { MediaController.releaseFuture(it) }
         controller = null
+        try { eq?.release(); bass?.release(); reverb?.release() } catch (_: Exception) { }
         super.onDestroy()
     }
 }
@@ -214,7 +249,8 @@ private fun SoniclyApp(
     onOpenPlayer: () -> Unit, onClosePlayer: () -> Unit, onCreatePlaylist: () -> Unit,
     onFavorite: (MusicTrack) -> Unit, onUnfavorite: (MusicTrack) -> Unit, onAdd: (MusicTrack) -> Unit,
     onCreate: (String) -> Unit, onAddToPlaylist: (String, MusicTrack) -> Unit, onDeletePlaylist: (String) -> Unit,
-    onPlayChosen: (List<MusicTrack>, MusicTrack) -> Unit
+    onPlayChosen: (List<MusicTrack>, MusicTrack) -> Unit, eqAvailable: Boolean,
+    onEqBand: (Int, Int) -> Unit, onBass: (Int) -> Unit, onReverb: (Short) -> Unit
 ) {
     var createDialog by remember { mutableStateOf(false) }
     var playlistName by remember { mutableStateOf("") }
@@ -226,7 +262,6 @@ private fun SoniclyApp(
         tab == "Favorites" -> tracks.filter { it.id in favorites }
         tab == "Recently" -> recentlyPlayed.mapNotNull { id -> tracks.firstOrNull { it.id == id } }
         tab == "Queue" -> queueIds.mapNotNull { id -> tracks.firstOrNull { it.id == id } }
-        tab == "Queue" -> tracks
         tab == "Playlists" && selectedPlaylist != null -> playlistTracks ?: emptyList()
         tab == "Albums" -> filtered.distinctBy { it.album }
         tab == "Artists" -> filtered.distinctBy { it.artist }
@@ -247,7 +282,7 @@ private fun SoniclyApp(
 
     Column(Modifier.fillMaxSize().background(Ink)) {
         if (fullPlayer) {
-            FullPlayer(title, artist, playing, onToggle, onPrevious, onNext, onClosePlayer)
+            FullPlayer(title, artist, playing, onToggle, onPrevious, onNext, onClosePlayer, eqAvailable, onEqBand, onBass, onReverb)
         } else {
             Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color(0xFF38254D), Ink))).padding(start = 22.dp, end = 22.dp, top = 20.dp, bottom = 16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -366,12 +401,37 @@ private fun TrackRow(track: MusicTrack, tab: String, favorite: Boolean, onPlay: 
 }
 
 @Composable
-private fun FullPlayer(title: String, artist: String, playing: Boolean, onToggle: () -> Unit, onPrevious: () -> Unit, onNext: () -> Unit, onClose: () -> Unit) {
+private fun FullPlayer(title: String, artist: String, playing: Boolean, onToggle: () -> Unit, onPrevious: () -> Unit, onNext: () -> Unit, onClose: () -> Unit, eqAvailable: Boolean, onEqBand: (Int, Int) -> Unit, onBass: (Int) -> Unit, onReverb: (Short) -> Unit) {
+    var showEffects by remember { mutableStateOf(false) }
+    val levels = remember { mutableStateListOf(0f, 0f, 0f, 0f, 0f) }
+    var bassLevel by remember { mutableFloatStateOf(0f) }
+    var reverbPreset by remember { mutableStateOf("None") }
+    if (showEffects) AlertDialog(onDismissRequest = { showEffects = false }, title = { Text("Audio laboratory") },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (!eqAvailable) Text("Audio effects are unavailable on this device or playback session.")
+            else {
+                Text("Five-band equalizer", fontWeight = FontWeight.Bold)
+                levels.forEachIndexed { index, value ->
+                    Column {
+                        Text(listOf("60 Hz", "230 Hz", "910 Hz", "3.6 kHz", "14 kHz")[index], fontSize = 12.sp)
+                        Slider(value = value, onValueChange = { v -> levels[index] = v; onEqBand(index, (v * 150).toInt()) }, valueRange = -1f..1f)
+                    }
+                }
+                Text("Bass boost", fontWeight = FontWeight.Bold)
+                Slider(value = bassLevel, onValueChange = { bassLevel = it; onBass((it * 1000).toInt()) }, valueRange = 0f..1f)
+                Text("Reverb", fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf("None", "Small", "Large", "Hall").forEachIndexed { i, name ->
+                        FilterChip(selected = reverbPreset == name, onClick = { reverbPreset = name; onReverb(i.toShort()) }, label = { Text(name) })
+                    }
+                }
+            }
+        } }, confirmButton = { TextButton(onClick = { showEffects = false }) { Text("Done") } })
     Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF3B2850), Ink))).padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onClose) { Icon(Icons.Default.KeyboardArrowDown, "Close player", tint = Color.White, modifier = Modifier.size(32.dp)) }
             Text("NOW PLAYING", color = Purple, fontWeight = FontWeight.Bold, letterSpacing = 2.sp, modifier = Modifier.weight(1f))
-            Icon(Icons.Default.MoreHoriz, null, tint = Color.White)
+            IconButton(onClick = { showEffects = true }) { Icon(Icons.Default.GraphicEq, "Audio laboratory", tint = Purple) }
         }
         Spacer(Modifier.weight(1f))
         Box(Modifier.fillMaxWidth().aspectRatio(1f).padding(18.dp).clip(RoundedCornerShape(30.dp)).background(Brush.linearGradient(listOf(Color(0xFF8C69B6), Color(0xFF33263F)))), contentAlignment = Alignment.Center) {
