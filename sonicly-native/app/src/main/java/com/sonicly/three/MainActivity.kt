@@ -314,9 +314,9 @@ private fun SoniclyApp(
                     }
                 }
             }
-            if (tab == "Home" || tab == "Favorites" || tab == "Playlists") {
+            if (true) {
                 NavigationBar(containerColor = Color(0xFF17131E), contentColor = Purple) {
-                    listOf("Home" to Icons.Default.Home, "Playlists" to Icons.Default.QueueMusic, "Favorites" to Icons.Default.Favorite, "Equalizer" to Icons.Default.Equalizer).forEach { (name, icon) ->
+                    listOf("Home" to Icons.Default.Home, "Playlists" to Icons.Default.QueueMusic, "Favorites" to Icons.Default.Favorite).forEach { (name, icon) ->
                         NavigationBarItem(selected = tab == name, onClick = { onTab(name); onSelectedPlaylist(null) }, icon = { Icon(icon, null) }, label = { Text(name) })
                     }
                 }
