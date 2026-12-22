@@ -1,198 +1,43 @@
-name: Build Sonicly Android APK
+name: Build Sonicly 3.0 Native APK
 
 on:
   workflow_dispatch:
   push:
     branches:
-      - sonicly-native-rebuild
-      - sonicly-3.0
+      - sonicly-3-native
     paths:
-      - 'independent-web/**'
+      - 'sonicly-native/**'
       - '.github/workflows/build-sonicly-native.yml'
 
 permissions:
   contents: read
 
 jobs:
-  build-android:
+  build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout Sonicly independent source
-        uses: actions/checkout@v4
-
-      - name: Set up Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-
-      - name: Set up Java
+      - uses: actions/checkout@v4
+      - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '21'
-
-      - name: Install frontend and Capacitor dependencies
-        working-directory: independent-web
-        run: npm install --legacy-peer-deps
-
-      - name: Build Sonicly frontend for bundled Android assets
-        working-directory: independent-web
-        env:
-          CAPACITOR_BUILD: 'true'
-        run: npm run build
-
-      - name: Generate native Android project
-        working-directory: independent-web
+          java-version: '17'
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Build native APK
+        working-directory: sonicly-native
+        run: gradle assembleDebug --no-daemon
+      - name: Verify APK
         run: |
-          npx cap add android
-          npx cap sync android
-
-      - name: Install native Media3 playback service
-        working-directory: independent-web
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          import re
-          app = Path("android/app")
-          package_dir = app / "src/main/java/com/sonicly/three"
-          package_dir.mkdir(parents=True, exist_ok=True)
-          native = Path("native-android/com/sonicly/three")
-          for name in ("SoniclyPlaybackPlugin.kt", "SoniclyPlaybackService.kt"):
-              source = native / name
-              if not source.exists():
-                  raise SystemExit(f"Missing native playback source: {source}")
-              (package_dir / name).write_text(source.read_text())
-          gradle = app / "build.gradle"
-          text = gradle.read_text()
-          if "androidx.media3:media3-exoplayer" not in text:
-              match = re.search(r"dependencies\s*\{", text)
-              if not match:
-                  raise SystemExit("Could not find app Gradle dependencies block")
-              deps = (
-                  '\n    implementation "androidx.media3:media3-exoplayer:1.6.1"'
-                  '\n    implementation "androidx.media3:media3-session:1.6.1"\n'
-              )
-              text = text[:match.end()] + deps + text[match.end():]
-              gradle.write_text(text)
-          manifest = app / "src/main/AndroidManifest.xml"
-          xml = manifest.read_text()
-          if "com.sonicly.three.SoniclyPlaybackService" not in xml:
-              service = '''
-                  <service
-                      android:name="com.sonicly.three.SoniclyPlaybackService"
-                      android:exported="true"
-                      android:foregroundServiceType="mediaPlayback">
-                      <intent-filter>
-                          <action android:name="androidx.media3.session.MediaSessionService" />
-                          <action android:name="android.intent.action.MEDIA_BUTTON" />
-                      </intent-filter>
-                  </service>
-              '''
-              xml = xml.replace("</application>", service + "\n</application>", 1)
-              manifest.write_text(xml)
-          main = next((app / "src/main/java").rglob("MainActivity.java"), None)
-          if main is None:
-              raise SystemExit("Capacitor MainActivity.java was not generated")
-          main.unlink()
-          kotlin_main = main.with_suffix(".kt")
-          kotlin_main.write_text("""package com.sonicly.three
-          import android.os.Bundle
-          import com.getcapacitor.BridgeActivity
-          class MainActivity : BridgeActivity() {
-              override fun onCreate(savedInstanceState: Bundle?) {
-                  registerPlugin(SoniclyPlaybackPlugin::class.java)
-                  super.onCreate(savedInstanceState)
-              }
-          }
-          """)
-          PY
-
-      - name: Declare Android runtime and media playback permissions
-        working-directory: independent-web
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          manifest = Path("android/app/src/main/AndroidManifest.xml")
-          xml = manifest.read_text()
-          permissions = (
-              "android.permission.CAMERA",
-              "android.permission.RECORD_AUDIO",
-              "android.permission.MODIFY_AUDIO_SETTINGS",
-              "android.permission.POST_NOTIFICATIONS",
-              "android.permission.FOREGROUND_SERVICE",
-              "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
-              "android.permission.WAKE_LOCK",
-          )
-          additions = "".join(
-              f'    <uses-permission android:name="{permission}" />' + chr(10)
-              for permission in permissions
-              if f'android:name="{permission}"' not in xml
-          )
-          if additions:
-              xml = xml.replace("<application", additions + "    <application", 1)
-          import re
-          activity = re.search(r'(<activity\b[^>]*android:name="[^"]*MainActivity"[^>]*>)(.*?)(</activity>)', xml, re.S)
-          if not activity:
-              raise SystemExit("Capacitor MainActivity was not found in AndroidManifest.xml")
-          intent_filter = """
-                  <intent-filter>
-                      <action android:name="android.intent.action.VIEW" />
-                      <category android:name="android.intent.category.DEFAULT" />
-                      <category android:name="android.intent.category.BROWSABLE" />
-                      <data android:scheme="sonicly3" android:host="auth" android:path="/callback" />
-                  </intent-filter>
-          """
-          if 'android:scheme="sonicly"' not in activity.group(2):
-              xml = xml[:activity.end(2)] + intent_filter + xml[activity.end(2):]
-          manifest.write_text(xml)
-          PY
-
-
-      - name: Create Sonicly 3.0 Android launcher icons
-        working-directory: independent-web
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          root = Path("android/app/src/main/res")
-          (root / "values").mkdir(parents=True, exist_ok=True)
-          (root / "drawable").mkdir(parents=True, exist_ok=True)
-          (root / "mipmap-anydpi-v26").mkdir(parents=True, exist_ok=True)
-          (root / "mipmap").mkdir(parents=True, exist_ok=True)
-          (root / "values/sonicly3_colors.xml").write_text("""<?xml version="1.0" encoding="utf-8"?>
-          <resources><color name="sonicly3_icon_bg">#171323</color></resources>
-          """)
-          vector = """<?xml version="1.0" encoding="utf-8"?>
-          <vector xmlns:android="http://schemas.android.com/apk/res/android"
-              android:width="108dp" android:height="108dp"
-              android:viewportWidth="108" android:viewportHeight="108">
-              <path android:fillColor="#171323" android:pathData="M54,4a50,50 0,1 0,0 100a50,50 0,1 0,0 -100"/>
-              <path android:fillColor="#A78BFA" android:pathData="M20,48h8v12h-8z M34,34h8v40h-8z M48,25h8v58h-8z M62,37h8v34h-8z M76,47h8v14h-8z"/>
-              <path android:fillColor="#F5F3FF" android:pathData="M44,17h21c11,0 18,6 18,15c0,6 -3,10 -9,13c7,2 11,7 11,14c0,11 -8,18 -20,18H43v-9h21c6,0 10,-3 10,-9c0,-5 -4,-8 -10,-8H52v-9h12c6,0 9,-3 9,-8c0,-5 -3,-8 -9,-8H44z"/>
-          </vector>
-          """
-          (root / "drawable/sonicly3_icon_foreground.xml").write_text(vector)
-          adaptive = """<?xml version="1.0" encoding="utf-8"?>
-          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-              <background android:drawable="@color/sonicly3_icon_bg"/>
-              <foreground android:drawable="@drawable/sonicly3_icon_foreground"/>
-          </adaptive-icon>
-          """
-          (root / "mipmap-anydpi-v26/ic_launcher.xml").write_text(adaptive)
-          (root / "mipmap-anydpi-v26/ic_launcher_round.xml").write_text(adaptive)
-          (root / "mipmap/ic_launcher.xml").write_text(vector)
-          (root / "mipmap/ic_launcher_round.xml").write_text(vector)
-          PY
-
-      - name: Build debug APK
-        working-directory: independent-web/android
-        run: |
-          chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
-
-      - name: Upload Sonicly APK
+          APK="sonicly-native/app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          echo "APK_BYTES=$(stat -c%s "$APK")" >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload Sonicly 3.0 native APK
         uses: actions/upload-artifact@v4
         with:
-          name: Sonicly-Android-APK
-          path: independent-web/android/app/build/outputs/apk/debug/app-debug.apk
+          name: Sonicly-3.0-Native-APK
+          path: sonicly-native/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
