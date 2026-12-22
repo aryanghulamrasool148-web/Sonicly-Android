@@ -217,7 +217,8 @@ private fun SoniclyApp(
     val filtered = tracks.filter { it.title.contains(query, true) || it.artist.contains(query, true) || it.album.contains(query, true) }
     val playlistTracks = selectedPlaylist?.let { name -> tracks.filter { it.id in (playlists[name] ?: emptyList()) } }
     val shown = when {
-        tab == "Favorites" -> tracks.filter { it.id in favorites }\n        tab == "Queue" -> tracks
+        tab == "Favorites" -> tracks.filter { it.id in favorites }
+        tab == "Queue" -> tracks
         tab == "Playlists" && selectedPlaylist != null -> playlistTracks ?: emptyList()
         tab == "Albums" -> filtered.distinctBy { it.album }
         tab == "Artists" -> filtered.distinctBy { it.artist }
