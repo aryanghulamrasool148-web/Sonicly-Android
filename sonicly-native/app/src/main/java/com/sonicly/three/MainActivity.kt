@@ -437,6 +437,20 @@ private fun FullPlayer(title: String, artist: String, playing: Boolean, onToggle
             if (!eqAvailable) Text("Audio effects are unavailable on this device or playback session.")
             else {
                 Text("Five-band equalizer", fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    val presets = listOf("Flat" to listOf(0f, 0f, 0f, 0f, 0f),
+                        "Bass" to listOf(0.8f, 0.65f, 0.15f, -0.1f, 0f),
+                        "Vocal" to listOf(-0.2f, 0.1f, 0.55f, 0.45f, 0.1f),
+                        "Treble" to listOf(-0.35f, -0.15f, 0.1f, 0.6f, 0.8f))
+                    presets.forEach { (name, values) ->
+                        FilterChip(selected = false, onClick = {
+                            values.forEachIndexed { index, value ->
+                                levels[index] = value
+                                onEqBand(index, (value * 1500).toInt())
+                            }
+                        }, label = { Text(name) })
+                    }
+                }
                 levels.forEachIndexed { index, value ->
                     Column {
                         Text(listOf("60 Hz", "230 Hz", "910 Hz", "3.6 kHz", "14 kHz")[index], fontSize = 12.sp)
