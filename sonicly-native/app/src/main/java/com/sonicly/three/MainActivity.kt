@@ -83,7 +83,7 @@ class MainActivity : ComponentActivity() {
                     { showFullPlayer = false }, { showCreatePlaylist = true }, { favorites = favorites + it.id; saveCollections() },
                     { favorites = favorites - it.id; saveCollections() }, { showAddToPlaylist = it },
                     { name -> createPlaylist(name) }, { name, track -> addToPlaylist(name, track) },
-                    { name -> deletePlaylist(name) }, { track -> playTrack(track) }
+                    { name -> deletePlaylist(name) }, { queue, track -> playTrack(track, queue) }
                 )
             }
         }
@@ -175,13 +175,13 @@ class MainActivity : ComponentActivity() {
         tracks = found
     }
 
-    private fun playTrack(track: MusicTrack) {
+    private fun playTrack(track: MusicTrack, queueTracks: List<MusicTrack> = tracks) {
         val c = controller ?: return
-        val queue = tracks.map { item ->
+        val queue = queueTracks.map { item ->
             MediaItem.Builder().setMediaId(item.id.toString()).setUri(item.uri)
                 .setMediaMetadata(MediaMetadata.Builder().setTitle(item.title).setArtist(item.artist).setAlbumTitle(item.album).build()).build()
         }
-        c.setMediaItems(queue, tracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0), 0L)
+        c.setMediaItems(queue, queueTracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0), 0L)
         c.prepare()
         c.play()
         currentTitle = track.title
@@ -208,7 +208,7 @@ private fun SoniclyApp(
     onOpenPlayer: () -> Unit, onClosePlayer: () -> Unit, onCreatePlaylist: () -> Unit,
     onFavorite: (MusicTrack) -> Unit, onUnfavorite: (MusicTrack) -> Unit, onAdd: (MusicTrack) -> Unit,
     onCreate: (String) -> Unit, onAddToPlaylist: (String, MusicTrack) -> Unit, onDeletePlaylist: (String) -> Unit,
-    onPlayChosen: (MusicTrack) -> Unit
+    onPlayChosen: (List<MusicTrack>, MusicTrack) -> Unit
 ) {
     var createDialog by remember { mutableStateOf(false) }
     var playlistName by remember { mutableStateOf("") }
@@ -305,7 +305,7 @@ private fun SoniclyApp(
                 }
                 LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     items(shown, key = { it.id }) { track ->
-                        TrackRow(track, tab, favorites.contains(track.id), { onPlay(track) },
+                        TrackRow(track, tab, favorites.contains(track.id), { onPlayChosen(shown, track) }, 
                             { if (favorites.contains(track.id)) onUnfavorite(track) else onFavorite(track) },
                             { addDialogTrack = track })
                     }
@@ -373,7 +373,6 @@ private fun FullPlayer(title: String, artist: String, playing: Boolean, onToggle
         Text(title, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(artist, color = Muted, fontSize = 15.sp)
         Spacer(Modifier.height(28.dp))
-        Slider(value = 0f, onValueChange = {}, enabled = false, colors = SliderDefaults.colors(thumbColor = Purple, activeTrackColor = Purple))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onPrevious) { Icon(Icons.Default.SkipPrevious, "Previous", tint = Color.White, modifier = Modifier.size(38.dp)) }
             FilledIconButton(onClick = onToggle, modifier = Modifier.size(68.dp), colors = IconButtonDefaults.filledIconButtonColors(containerColor = Purple, contentColor = Ink)) {
