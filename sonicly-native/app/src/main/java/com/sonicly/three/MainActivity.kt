@@ -111,7 +111,7 @@ class MainActivity : ComponentActivity() {
                     playbackPosition, playbackDuration, { position -> controller?.seekTo(position) },
                     shuffleEnabled, { controller?.shuffleModeEnabled = !shuffleEnabled }, { controller?.repeatMode = when (repeatMode) { Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL; Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE; else -> Player.REPEAT_MODE_OFF } }, repeatMode,
                     eqAvailable, { band, level -> applyEqualizer(band, level) }, { strength -> applyBass(strength) }, { preset -> applyReverb(preset) },
-                    cloudEmail, cloudMessage, cloudBusy,
+                    cloudEmail, cloudToken, cloudMessage, cloudBusy,
                     { email, password, create -> authenticateCloud(email, password, create) },
                     { uploadCloudBackup() }, { restoreCloudBackup() }, { logoutCloud() }
                 )
@@ -372,7 +372,7 @@ private fun SoniclyApp(
     onCreate: (String) -> Unit, onAddToPlaylist: (String, MusicTrack) -> Unit, onDeletePlaylist: (String) -> Unit,
     onPlayChosen: (List<MusicTrack>, MusicTrack) -> Unit, position: Long, duration: Long, onSeek: (Long) -> Unit, shuffleEnabled: Boolean, onShuffle: () -> Unit, onRepeat: () -> Unit, repeatMode: Int, eqAvailable: Boolean,
     onEqBand: (Int, Int) -> Unit, onBass: (Int) -> Unit, onReverb: (Short) -> Unit,
-    cloudEmail: String, cloudMessage: String, cloudBusy: Boolean,
+    cloudEmail: String, cloudToken: String, cloudMessage: String, cloudBusy: Boolean,
     onCloudAuth: (String, String, Boolean) -> Unit, onCloudUpload: () -> Unit, onCloudRestore: () -> Unit, onCloudLogout: () -> Unit
 ) {
     var createDialog by remember { mutableStateOf(false) }
@@ -421,6 +421,9 @@ private fun SoniclyApp(
             confirmButton = { TextButton(onClick = { addDialogTrack = null }) { Text("Close") } })
     }
 
+    if (!fullPlayer && tab == "Social") {
+        SoniclySocialCenter(cloudToken, cloudEmail)
+    } else {
     Column(Modifier.fillMaxSize().background(Ink)) {
         if (fullPlayer) {
             FullPlayer(title, artist, playing, onToggle, onPrevious, onNext, onClosePlayer, position, duration, onSeek, shuffleEnabled, onShuffle, onRepeat, repeatMode, eqAvailable, onEqBand, onBass, onReverb)
@@ -502,7 +505,7 @@ private fun SoniclyApp(
             }
             if (true) {
                 NavigationBar(containerColor = Color(0xFF17131E), contentColor = Purple) {
-                    listOf("Home" to Icons.Default.Home, "Playlists" to Icons.Default.QueueMusic, "Favorites" to Icons.Default.Favorite, "Recently" to Icons.Default.History, "Queue" to Icons.Default.PlaylistPlay).forEach { (name, icon) ->
+                    listOf("Home" to Icons.Default.Home, "Playlists" to Icons.Default.QueueMusic, "Favorites" to Icons.Default.Favorite, "Recently" to Icons.Default.History, "Queue" to Icons.Default.PlaylistPlay, "Social" to Icons.Default.People).forEach { (name, icon) ->
                         NavigationBarItem(selected = tab == name, onClick = { onTab(name); onSelectedPlaylist(null) }, icon = { Icon(icon, null) }, label = { Text(name) })
                     }
                 }
@@ -523,6 +526,7 @@ private fun SoniclyApp(
                 }
             }
         }
+    }
     }
 }
 
