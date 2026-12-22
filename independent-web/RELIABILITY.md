@@ -20,7 +20,7 @@
 ## Android identity and distribution
 - Sonicly 3.0 uses application ID `com.sonicly.three` and display name `Sonicly 3.0`.
 - Original Sonicly retains application ID `com.sonicly.app`; the two packages can be installed side by side.
-- The `Sonicly 3.0 Android CI` workflow builds a debug APK and publishes it as the `Sonicly-3.0-APK` workflow artifact.
+- The `Sonicly 3.0 Android CI` workflow is configured to build a debug APK and publish it as the `Sonicly-3.0-APK` workflow artifact; the latest workflow run still needs verification.
 
 ## Release verification still required
 - CI must pass on the latest `sonicly-3.0` commit.
