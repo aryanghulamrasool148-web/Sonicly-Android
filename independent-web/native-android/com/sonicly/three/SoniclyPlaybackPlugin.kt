@@ -69,6 +69,23 @@ class SoniclyPlaybackPlugin : Plugin() {
         call.resolve()
     }
 
+
+    @PluginMethod
+    fun setAudioEffects(call: PluginCall) {
+        val json = call.getArray("values")
+        val values = FloatArray(5) { index ->
+            try { (json?.getDouble(index) ?: 0.0).toFloat() } catch (_: Exception) { 0f }
+        }
+        val intent = Intent(context, SoniclyPlaybackService::class.java).apply {
+            action = SoniclyPlaybackService.ACTION_EFFECTS
+            putExtra("values", values)
+            putExtra("bassBoost", call.getBoolean("bassBoost") ?: false)
+            putExtra("reverb", call.getString("reverb") ?: "Off")
+        }
+        context.startService(intent)
+        call.resolve()
+    }
+
     @PluginMethod
     fun seekTo(call: PluginCall) {
         val position = call.getLong("position")
