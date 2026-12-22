@@ -5,6 +5,8 @@ import android.graphics.BitmapFactory
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.MediaRecorder
+import android.media.MediaPlayer
+import android.widget.VideoView
 import android.net.Uri
 import java.io.File
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -30,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -77,6 +80,9 @@ internal fun SoniclySocialCenter(token: String, email: String, onBack: () -> Uni
     var isRecording by remember { mutableStateOf(false) }
     var mediaLinks by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var mediaBitmaps by remember { mutableStateOf<Map<String, Bitmap>>(emptyMap()) }
+    var voicePlayer by remember { mutableStateOf<MediaPlayer?>(null) }
+    var activeVoiceId by remember { mutableStateOf<String?>(null) }
+    var voiceIsPlaying by remember { mutableStateOf(false) }
     var avatarBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var wallpaperBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var showStickerTray by remember { mutableStateOf(false) }
@@ -87,6 +93,59 @@ internal fun SoniclySocialCenter(token: String, email: String, onBack: () -> Uni
             busy = true
             try { task() } catch (e: Exception) { status = e.message ?: "Social request failed." }
             finally { busy = false }
+        }
+    }
+    fun playVoiceMessage(url: String, messageId: String) {
+        if (activeVoiceId == messageId && voicePlayer != null) {
+            if (voicePlayer?.isPlaying == true) {
+                voicePlayer?.pause()
+                voiceIsPlaying = false
+            } else {
+                try { voicePlayer?.start(); voiceIsPlaying = true } catch (_: Exception) { status = "Unable to resume voice message." }
+            }
+            return
+        }
+        try {
+            voicePlayer?.release()
+            voicePlayer = null
+            activeVoiceId = messageId
+            voiceIsPlaying = false
+            val player = MediaPlayer()
+            voicePlayer = player
+            player.setDataSource(url)
+            player.setOnPreparedListener {
+                it.start()
+                voiceIsPlaying = true
+                status = "Playing voice message."
+            }
+            player.setOnCompletionListener {
+                voiceIsPlaying = false
+                activeVoiceId = null
+                voicePlayer?.release()
+                voicePlayer = null
+            }
+            player.setOnErrorListener { _, _, _ ->
+                voiceIsPlaying = false
+                status = "Could not play this voice message. Try opening it externally."
+                voicePlayer?.release()
+                voicePlayer = null
+                true
+            }
+            player.prepareAsync()
+        } catch (e: Exception) {
+            voicePlayer?.release()
+            voicePlayer = null
+            activeVoiceId = null
+            status = e.message ?: "Unable to play voice message."
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            try { recorder?.stop() } catch (_: Exception) { }
+            try { recorder?.release() } catch (_: Exception) { }
+            recorder = null
+            try { voicePlayer?.release() } catch (_: Exception) { }
+            voicePlayer = null
         }
     }
     fun beginVoiceRecording() {
@@ -262,6 +321,30 @@ internal fun SoniclySocialCenter(token: String, email: String, onBack: () -> Uni
                                         contentScale = ContentScale.Fit)
                                 }
                                 val link = mediaLinks[messageId]
+                                if (kind == "voice" && link != null) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        IconButton(onClick = { playVoiceMessage(link, messageId) }) {
+                                            Icon(
+                                                if (activeVoiceId == messageId && voiceIsPlaying) Icons.Default.PauseCircle else Icons.Default.PlayCircle,
+                                                if (activeVoiceId == messageId && voiceIsPlaying) "Pause voice message" else "Play voice message",
+                                                tint = SocialPurple
+                                            )
+                                        }
+                                        Text(if (activeVoiceId == messageId && voiceIsPlaying) "Playing voice message" else "Voice message · Tap to play",
+                                            color = Color.White, fontSize = 12.sp)
+                                    }
+                                }
+                                if (kind == "video" && link != null) {
+                                    AndroidView(
+                                        factory = { viewContext ->
+                                            VideoView(viewContext).apply {
+                                                setVideoURI(Uri.parse(link))
+                                                setMediaController(android.widget.MediaController(viewContext))
+                                            }
+                                        },
+                                        modifier = Modifier.fillMaxWidth().height(220.dp)
+                                    )
+                                }
                                 if (link != null) TextButton(onClick = {
                                     try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link))) }
                                     catch (_: Exception) { status = "No app is available to open this attachment." }
