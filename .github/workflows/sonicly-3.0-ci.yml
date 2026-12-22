@@ -182,7 +182,8 @@ jobs:
       - name: Build debug APK
         working-directory: independent-web
         run: |
-          chmod +x gradlew
+          chmod +x android/gradlew
+          cd android
           ./gradlew assembleDebug --no-daemon
 
       - name: Upload Sonicly 3.0 APK
