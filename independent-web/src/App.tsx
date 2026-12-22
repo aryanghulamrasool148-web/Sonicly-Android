@@ -475,8 +475,8 @@ async function loadMessages(friendId:string){
  function openLyricSource(provider:string){if(!lyricTrack)return;window.open(lyricSearchUrl(lyricTrack.title,lyricTrack.artist,provider),'_blank','noopener,noreferrer')}
  function openLyrics(track:{id?:string;title:string;artist:string}){setLyricTrack(track);setLyricDraft(track.id?savedLyrics[track.id]?.text||'':'');setLyricImportName('')}
 
- async function saveTrackMetadata(trackId:string, patch:{title?:string;artist?:string;artwork?:string;artworkPath?:string;updatedAt?:string}){
-  if(!user?.id||guestMode)return;
+ async function saveTrackMetadata(trackId:string, patch:{title?:string;artist?:string;artwork?:string;artworkPath?:string;updatedAt?:string}):Promise<{title?:string;artist?:string;artwork?:string;artworkPath?:string;updatedAt?:string}|null>{
+  if(!user?.id||guestMode)return null;
   try{
    let artworkPath:string|null=patch.artworkPath||null,artworkUrl:string|null=null,displayArtwork=patch.artwork;
    if(patch.artwork?.startsWith('data:image/')){
@@ -489,8 +489,8 @@ async function loadMessages(friendId:string){
    if(artworkPath){const {data:link}=await supabase.storage.from('sonicly-v3-artwork').createSignedUrl(artworkPath,3600);displayArtwork=link?.signedUrl||displayArtwork;}
    const {error}=await supabase.from('sonicly_v3_track_metadata').upsert({owner_id:user.id,track_id:trackId,title:patch.title||null,artist:patch.artist||null,artwork_path:artworkPath,artwork_url:artworkPath?null:artworkUrl,updated_at:patch.updatedAt||new Date().toISOString(),version:1},{onConflict:'owner_id,track_id'});
    if(error)throw error;
-   setTrackEdits(old=>({...old,[trackId]:{...patch,artwork:displayArtwork,artworkPath:artworkPath||undefined}}));
-  }catch(error){setNotice('Track details saved on this phone, but cloud sync failed: '+(error instanceof Error?error.message:'network error'))}
+   const saved={...patch,artwork:displayArtwork,artworkPath:artworkPath||undefined};setTrackEdits(old=>({...old,[trackId]:saved}));return saved;
+  }catch(error){setNotice('Track details saved on this phone, but cloud sync failed: '+(error instanceof Error?error.message:'network error'));return null}
  }
  async function syncCloudLibrary(){
   if(!user?.id||guestMode)return;
@@ -528,10 +528,10 @@ async function loadMessages(friendId:string){
     if(JSON.stringify(localPayload)===JSON.stringify(cloudPayload))continue;
     const localAt=Date.parse(local.updatedAt||'1970-01-01T00:00:00Z'),cloudAt=Date.parse(cloud.updatedAt||'1970-01-01T00:00:00Z');
     await supabase.from('sonicly_v3_sync_conflicts').upsert({user_id:user.id,entity_type:'track_metadata',entity_id:row.track_id,local_data:localPayload,cloud_data:cloudPayload,local_updated_at:new Date(localAt).toISOString(),cloud_updated_at:new Date(cloudAt).toISOString(),resolution:'newest_wins'},{onConflict:'user_id,entity_type,entity_id,local_updated_at,cloud_updated_at',ignoreDuplicates:true});
-    if(localAt>cloudAt)await saveTrackMetadata(row.track_id,local);
+    if(localAt>cloudAt){const saved=await saveTrackMetadata(row.track_id,local);if(saved)mergedMeta[row.track_id]=saved;}
     else mergedMeta[row.track_id]=cloud;
    }
-   for(const [trackId,local] of Object.entries(mergedMeta))if(!(metaResult.data||[]).some(row=>row.track_id===trackId))await saveTrackMetadata(trackId,local);
+   for(const [trackId,local] of Object.entries(mergedMeta))if(!(metaResult.data||[]).some(row=>row.track_id===trackId)){const saved=await saveTrackMetadata(trackId,local);if(saved)mergedMeta[trackId]=saved;}
    setSavedLyrics(mergedLyrics);setTrackEdits(mergedMeta);setCloudBackupCount(backupResult.data?.length||0);setLatestBackupAt(backupResult.data?.[0]?.created_at||'');setSyncConflictCount(conflictResult.data?.length||0);setCloudSyncReady(true);
   }catch(error){setNotice('Cloud sync could not finish: '+(error instanceof Error?error.message:'network unavailable'))}
   finally{setCloudSyncBusy(false)}
