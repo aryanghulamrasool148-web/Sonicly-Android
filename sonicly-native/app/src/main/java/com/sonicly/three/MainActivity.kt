@@ -124,6 +124,7 @@ class MainActivity : ComponentActivity() {
     private var shuffleEnabled by mutableStateOf(false)
     private var repeatMode by mutableStateOf(Player.REPEAT_MODE_OFF)
     private var cloudToken by mutableStateOf("")
+    private var cloudRefreshToken by mutableStateOf("")
     private var cloudEmail by mutableStateOf("")
     private var cloudMessage by mutableStateOf("Guest mode keeps your library on this phone.")
     private var cloudBusy by mutableStateOf(false)
@@ -276,6 +277,7 @@ class MainActivity : ComponentActivity() {
             legacyCloudPrefs.edit().clear().apply()
         }
         cloudToken = cloudPrefs.getString("access_token", "") ?: ""
+        cloudRefreshToken = cloudPrefs.getString("refresh_token", "") ?: ""
         cloudEmail = cloudPrefs.getString("email", "") ?: ""
         connectPlayback()
         val permission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
@@ -295,7 +297,7 @@ class MainActivity : ComponentActivity() {
                     shuffleEnabled, { controller?.shuffleModeEnabled = !shuffleEnabled }, { controller?.repeatMode = when (repeatMode) { Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL; Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE; else -> Player.REPEAT_MODE_OFF } }, repeatMode,
                     eqAvailable, { band, level -> applyEqualizer(band, level) }, { strength -> applyBass(strength) }, { preset -> applyReverb(preset) }, { strength -> applyVirtualizer(strength) },
                     cloudEmail, cloudToken, cloudMessage, cloudBusy,
-                    { email, password, create -> authenticateCloud(email, password, create) },
+                    { email, password, create -> authenticateCloud(email, password, create) }, { startGoogleOAuth() },
                     { uploadCloudBackup() }, { restoreCloudBackup() }, { logoutCloud() },
                     trackArtworks, trackArtists, profileImageUri, { pickTrackArtwork(it) }, { pickProfilePhoto() }, { id, name -> saveTrackArtist(id, name) },
                     { track, next -> enqueueTrack(track, next) }, { oldName, newName -> renamePlaylist(oldName, newName) }
@@ -303,12 +305,94 @@ class MainActivity : ComponentActivity() {
             }
         }
         handlePlaylistImportIntent(intent)
+        handleSupabaseAuthIntent(intent)
+        refreshSavedCloudSession()
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         handlePlaylistImportIntent(intent)
+        handleSupabaseAuthIntent(intent)
+    }
+
+    private fun persistCloudSession(result: SoniclyCloud.AuthResult) {
+        val access = result.token?.takeIf { it.isNotBlank() } ?: return
+        cloudToken = access
+        cloudRefreshToken = result.refreshToken?.takeIf { it.isNotBlank() } ?: cloudRefreshToken
+        cloudEmail = result.email ?: cloudEmail
+        secureCloudPrefs().edit()
+            .putString("access_token", cloudToken)
+            .putString("refresh_token", cloudRefreshToken)
+            .putString("email", cloudEmail)
+            .putLong("expires_at", result.expiresAt)
+            .apply()
+        cloudMessage = result.message
+        tab = "Account"
+    }
+
+    private fun refreshSavedCloudSession() {
+        if (cloudRefreshToken.isBlank()) return
+        lifecycleScope.launch {
+            try {
+                val renewed = SoniclyCloud.refreshSession(cloudRefreshToken)
+                persistCloudSession(renewed)
+                cloudMessage = if (cloudEmail.isBlank()) "Your Sonicly account is connected." else "Welcome back, $cloudEmail."
+            } catch (_: Exception) {
+                cloudToken = ""
+                cloudRefreshToken = ""
+                cloudEmail = ""
+                secureCloudPrefs().edit().clear().apply()
+                cloudMessage = "Your saved session expired. Sign in again to use friends, messages and cloud backup."
+            }
+        }
+    }
+
+    private fun startGoogleOAuth() {
+        try {
+            val launch = SoniclyCloud.buildGoogleOAuthLaunch("sonicly://auth/callback")
+            secureCloudPrefs().edit().putString("google_oauth_verifier", launch.codeVerifier).apply()
+            cloudMessage = "Finish signing in with Google, then Sonicly will reopen automatically."
+            startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(launch.authorizationUrl)))
+        } catch (e: Exception) {
+            cloudMessage = e.message ?: "Could not start Google sign-in."
+        }
+    }
+
+    private fun handleSupabaseAuthIntent(incoming: Intent?) {
+        val uri = incoming?.data ?: return
+        if (uri.scheme != "sonicly" || uri.host != "auth" || uri.path != "/callback") return
+        val error = uri.getQueryParameter("error_description")
+            ?: uri.getQueryParameter("error")
+        if (!error.isNullOrBlank()) {
+            secureCloudPrefs().edit().remove("google_oauth_verifier").apply()
+            cloudMessage = "Google sign-in was not completed: " + error.replace('+', ' ')
+            cloudBusy = false
+            tab = "Account"
+            return
+        }
+        val code = uri.getQueryParameter("code")
+        val verifier = secureCloudPrefs().getString("google_oauth_verifier", null)
+        if (code.isNullOrBlank() || verifier.isNullOrBlank()) {
+            cloudMessage = "The Google callback was incomplete. Please try signing in again."
+            tab = "Account"
+            return
+        }
+        lifecycleScope.launch {
+            cloudBusy = true
+            cloudMessage = "Finishing secure Google sign-in…"
+            try {
+                val result = SoniclyCloud.exchangeGoogleCode(code, verifier)
+                persistCloudSession(result.copy(message = "Google account connected successfully."))
+                cloudMessage = "You're signed in as $cloudEmail. Your Sonicly account is ready."
+            } catch (e: Exception) {
+                cloudMessage = e.message ?: "Google sign-in failed. Check the Google provider settings in Supabase."
+                tab = "Account"
+            } finally {
+                secureCloudPrefs().edit().remove("google_oauth_verifier").apply()
+                cloudBusy = false
+            }
+        }
     }
 
     private fun authenticateCloud(email: String, password: String, create: Boolean) {
@@ -318,12 +402,11 @@ class MainActivity : ComponentActivity() {
             try {
                 val result = SoniclyCloud.authenticate(email, password, create)
                 if (!result.token.isNullOrBlank()) {
-                    cloudToken = result.token
-                    cloudEmail = result.email ?: email
-                    secureCloudPrefs().edit()
-                        .putString("access_token", cloudToken).putString("email", cloudEmail).apply()
+                    persistCloudSession(result)
+                    cloudMessage = "You're signed in as $cloudEmail. Your account is active."
+                } else {
+                    cloudMessage = result.message
                 }
-                cloudMessage = result.message
             } catch (e: Exception) { cloudMessage = e.message ?: "Cloud sign-in failed." }
             finally { cloudBusy = false }
         }
@@ -384,10 +467,18 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun logoutCloud() {
-        cloudToken = ""
-        cloudEmail = ""
-        secureCloudPrefs().edit().clear().apply()
-        cloudMessage = "Signed out. Your local music and playlists remain on this phone."
+        val oldToken = cloudToken
+        cloudBusy = true
+        lifecycleScope.launch {
+            try { SoniclyCloud.signOut(oldToken) } catch (_: Exception) { }
+            cloudToken = ""
+            cloudRefreshToken = ""
+            cloudEmail = ""
+            secureCloudPrefs().edit().clear().apply()
+            cloudMessage = "Signed out. Your local music and playlists remain on this phone."
+            cloudBusy = false
+            tab = "Account"
+        }
     }
 
     private fun sharePlaylist(name: String) {
@@ -875,7 +966,7 @@ private fun SoniclyApp(
     onPlayChosen: (List<MusicTrack>, MusicTrack) -> Unit, position: Long, duration: Long, onSeek: (Long) -> Unit, shuffleEnabled: Boolean, onShuffle: () -> Unit, onRepeat: () -> Unit, repeatMode: Int, eqAvailable: Boolean,
     onEqBand: (Int, Int) -> Unit, onBass: (Int) -> Unit, onReverb: (Short) -> Unit, onVirtualizer: (Int) -> Unit,
     cloudEmail: String, cloudToken: String, cloudMessage: String, cloudBusy: Boolean,
-    onCloudAuth: (String, String, Boolean) -> Unit, onCloudUpload: () -> Unit, onCloudRestore: () -> Unit, onCloudLogout: () -> Unit,
+    onCloudAuth: (String, String, Boolean) -> Unit, onGoogleAuth: () -> Unit, onCloudUpload: () -> Unit, onCloudRestore: () -> Unit, onCloudLogout: () -> Unit,
     trackArtworks: Map<Long, String>, trackArtists: Map<Long, String>, profileImageUri: String?,
     onPickTrackArtwork: (Long) -> Unit, onPickProfilePhoto: () -> Unit, onSaveTrackArtist: (Long, String) -> Unit,
     onQueueTrack: (MusicTrack, Boolean) -> Unit, onRenamePlaylist: (String, String) -> Unit
@@ -911,9 +1002,10 @@ private fun SoniclyApp(
     var selectionMode by remember { mutableStateOf(false) }
     var selectedTrackIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var showSelectedAddDialog by remember { mutableStateOf(false) }
-    var showCloudDialog by remember { mutableStateOf(false) }
-    var cloudEmailInput by remember { mutableStateOf(cloudEmail) }
-    var cloudPasswordInput by remember { mutableStateOf("") }
+    var accountEmailInput by remember { mutableStateOf(cloudEmail) }
+    var accountPasswordInput by remember { mutableStateOf("") }
+    var accountModeCreate by remember { mutableStateOf(false) }
+    LaunchedEffect(cloudEmail) { if (cloudEmail.isNotBlank()) accountEmailInput = cloudEmail }
     val current = tracks.firstOrNull { it.title == title && it.artist == artist }
     val filtered = tracks.filter { it.title.contains(query, true) || it.artist.contains(query, true) || it.album.contains(query, true) }
     val playlistTracks = selectedPlaylist?.let { name -> tracks.filter { it.id in (playlists[name] ?: emptyList()) } }
@@ -927,21 +1019,6 @@ private fun SoniclyApp(
         else -> filtered
     }
 
-    if (showCloudDialog) {
-        AlertDialog(onDismissRequest = { showCloudDialog = false }, title = { Text("Sonicly Cloud") },
-            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(if (cloudEmail.isBlank()) "Guest mode — sign in to back up your playlists and listening library." else "Signed in: $cloudEmail")
-                OutlinedTextField(value = cloudEmailInput, onValueChange = { cloudEmailInput = it }, label = { Text("Email") }, singleLine = true)
-                OutlinedTextField(value = cloudPasswordInput, onValueChange = { cloudPasswordInput = it }, label = { Text("Password") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
-                Text(cloudMessage, color = Purple, fontSize = 12.sp)
-                if (cloudBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            } },
-            confirmButton = { Column(horizontalAlignment = Alignment.End) {
-                Row { TextButton(enabled = !cloudBusy, onClick = { onCloudAuth(cloudEmailInput, cloudPasswordInput, false) }) { Text("Sign in") }; TextButton(enabled = !cloudBusy, onClick = { onCloudAuth(cloudEmailInput, cloudPasswordInput, true) }) { Text("Create account") } }
-                Row { TextButton(enabled = !cloudBusy && cloudEmail.isNotBlank(), onClick = onCloudUpload) { Text("Back up") }; TextButton(enabled = !cloudBusy && cloudEmail.isNotBlank(), onClick = onCloudRestore) { Text("Restore") } }
-                Row { if (cloudEmail.isNotBlank()) TextButton(enabled = !cloudBusy, onClick = onCloudLogout) { Text("Sign out") }; TextButton(onClick = { showCloudDialog = false }) { Text("Close") } }
-            } })
-    }
     if (createDialog) {
         AlertDialog(onDismissRequest = { createDialog = false }, title = { Text("New playlist") },
             text = { OutlinedTextField(value = playlistName, onValueChange = { playlistName = it }, label = { Text("Playlist name") }, singleLine = true) },
@@ -977,29 +1054,80 @@ private fun SoniclyApp(
     }
     if (addDialogTrack != null) {
         val trackForOptions = addDialogTrack!!
-        AlertDialog(onDismissRequest = { addDialogTrack = null }, title = { Text("Song options") },
-            text = { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(onClick = { onQueueTrack(trackForOptions, true); addDialogTrack = null }) {
-                    Icon(Icons.Default.SkipNext, null); Spacer(Modifier.width(8.dp)); Text("Play next")
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { addDialogTrack = null },
+            sheetState = sheetState,
+            containerColor = Color(0xFF211B2B),
+            contentColor = Color.White,
+            dragHandle = { BottomSheetDefaults.DragHandle(color = Muted) }
+        ) {
+            Column(
+                Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 19.dp, vertical = 8.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 8.dp)) {
+                    LocalArtwork(trackArtworks[trackForOptions.id], Modifier.size(58.dp).clip(RoundedCornerShape(13.dp)), Icons.Default.MusicNote)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(trackForOptions.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(trackArtists[trackForOptions.id] ?: trackForOptions.artist, color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(trackForOptions.album, color = Muted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    IconButton(onClick = { addDialogTrack = null }) { Icon(Icons.Default.Close, "Close song options", tint = Muted) }
                 }
-                TextButton(onClick = { onQueueTrack(trackForOptions, false); addDialogTrack = null }) {
-                    Icon(Icons.Default.PlaylistAdd, null); Spacer(Modifier.width(8.dp)); Text("Add to queue")
+                Divider(color = Color(0xFF40364F))
+                SheetSongAction(Icons.Default.SkipNext, "Play next", "Play this track after the current song") {
+                    onQueueTrack(trackForOptions, true); addDialogTrack = null
                 }
-                TextButton(onClick = { onPickTrackArtwork(trackForOptions.id); addDialogTrack = null }) {
-                    Icon(Icons.Default.Image, null); Spacer(Modifier.width(8.dp)); Text(if (trackArtworks.containsKey(trackForOptions.id)) "Change song picture" else "Add song picture")
+                SheetSongAction(Icons.Default.PlaylistAdd, "Add to queue", "Place it at the end of the current queue") {
+                    onQueueTrack(trackForOptions, false); addDialogTrack = null
                 }
-                TextButton(onClick = {
+                SheetSongAction(Icons.Default.Share, "Share song", "Share the audio file link and track details") {
+                    try {
+                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "audio/*"
+                            putExtra(Intent.EXTRA_STREAM, trackForOptions.uri)
+                            putExtra(Intent.EXTRA_SUBJECT, trackForOptions.title)
+                            putExtra(Intent.EXTRA_TEXT, trackForOptions.title + " — " + (trackArtists[trackForOptions.id] ?: trackForOptions.artist))
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        context.startActivity(Intent.createChooser(shareIntent, "Share song"))
+                    } catch (_: Exception) { }
+                    addDialogTrack = null
+                }
+                SheetSongAction(Icons.Default.FavoriteBorder, "Add to favourites", "Save this song in your favourites") {
+                    if (!favorites.contains(trackForOptions.id)) onFavorite(trackForOptions)
+                    addDialogTrack = null
+                }
+                SheetSongAction(Icons.Default.Image, if (trackArtworks.containsKey(trackForOptions.id)) "Change song artwork" else "Add song artwork", "Choose a picture for this track") {
+                    onPickTrackArtwork(trackForOptions.id); addDialogTrack = null
+                }
+                SheetSongAction(Icons.Default.Edit, "Edit artist name", "Change how the artist appears in Sonicly") {
                     artistNameInput = trackArtists[trackForOptions.id] ?: trackForOptions.artist.takeUnless { it == "<unknown>" || it == "Unknown artist" }.orEmpty()
                     editArtistTrack = trackForOptions
                     addDialogTrack = null
-                }) {
-                    Icon(Icons.Default.Edit, null); Spacer(Modifier.width(8.dp)); Text("Edit artist name")
                 }
-                Text("Add to playlist", color = Muted, fontSize = 12.sp)
-                if (playlists.isEmpty()) Text("Create a playlist first.") else playlists.keys.forEach { name ->
-                    TextButton(onClick = { onAddToPlaylist(name, trackForOptions); addDialogTrack = null }) { Text(name) }
+                SheetSongAction(Icons.Default.Checklist, "Select multiple songs", "Enter multi-select mode to edit a group") {
+                    selectionMode = true
+                    selectedTrackIds = setOf(trackForOptions.id)
+                    addDialogTrack = null
                 }
-            } }, confirmButton = { TextButton(onClick = { addDialogTrack = null }) { Text("Close") } })
+                Text("ADD TO PLAYLIST", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.padding(top = 9.dp, bottom = 2.dp))
+                if (playlists.isEmpty()) {
+                    Text("Create a playlist first from the Playlists tab.", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 8.dp))
+                } else {
+                    playlists.keys.forEach { playlistName ->
+                        SheetSongAction(Icons.Default.QueueMusic, playlistName, "Add this song to the playlist") {
+                            onAddToPlaylist(playlistName, trackForOptions)
+                            addDialogTrack = null
+                        }
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+            }
+        }
     }
 
     if (editArtistTrack != null) {
@@ -1072,7 +1200,7 @@ private fun SoniclyApp(
                         Column(Modifier.padding(14.dp)) {
                             Text("Sonicly account", color = Color.White, fontWeight = FontWeight.SemiBold)
                             Text(if (cloudEmail.isBlank()) "Guest mode · Your local library stays on this phone." else "Signed in as $cloudEmail", color = Muted, fontSize = 12.sp)
-                            TextButton(onClick = { showCloudDialog = true }) { Text(if (cloudEmail.isBlank()) "Sign in or create account" else "Manage account") }
+                            TextButton(onClick = { onTab("Account") }) { Text(if (cloudEmail.isBlank()) "Sign in or create account" else "Manage account") }
                         }
                     }
                 }
@@ -1152,6 +1280,133 @@ private fun SoniclyApp(
                 }
             }
         }
+    } else if (!fullPlayer && tab == "Account") {
+        Column(
+            Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF30233E), Ink))).verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { onTab("Home") }) { Icon(Icons.Default.ArrowBack, "Back", tint = Color.White) }
+                Column(Modifier.weight(1f)) {
+                    Text("Your Sonicly account", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    Text("Secure sign-in · Friends · Sync & backup", color = Muted, fontSize = 11.sp)
+                }
+            }
+            if (cloudToken.isNotBlank()) {
+                Surface(
+                    color = Color(0xFF1B2A24),
+                    shape = RoundedCornerShape(22.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(48.dp).clip(CircleShape).background(Color(0xFF284A39)), contentAlignment = Alignment.Center) {
+                                Icon(Icons.Default.VerifiedUser, null, tint = Color(0xFF9BE3B3), modifier = Modifier.size(28.dp))
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text("ACCOUNT CONNECTED", color = Color(0xFF9BE3B3), fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.2.sp)
+                                Text("You're signed in", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                            }
+                            Icon(Icons.Default.CheckCircle, null, tint = Color(0xFF9BE3B3), modifier = Modifier.size(24.dp))
+                        }
+                        Text(cloudEmail, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Your account is active. Friends and cloud backup use this signed-in identity.", color = Color(0xFFC7D8CE), fontSize = 12.sp)
+                    }
+                }
+                Surface(color = Panel, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(17.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Sonicly Cloud", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                        Text("Back up playlists and library data, or restore them on this phone.", color = Muted, fontSize = 12.sp)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                            Button(enabled = !cloudBusy, onClick = onCloudUpload, modifier = Modifier.weight(1f)) {
+                                Icon(Icons.Default.CloudUpload, null); Spacer(Modifier.width(6.dp)); Text("Back up")
+                            }
+                            OutlinedButton(enabled = !cloudBusy, onClick = onCloudRestore, modifier = Modifier.weight(1f)) {
+                                Icon(Icons.Default.CloudDownload, null); Spacer(Modifier.width(6.dp)); Text("Restore")
+                            }
+                        }
+                    }
+                }
+                OutlinedButton(enabled = !cloudBusy, onClick = onCloudLogout, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Default.Logout, null); Spacer(Modifier.width(8.dp)); Text("Sign out")
+                }
+            } else {
+                Surface(
+                    color = Panel,
+                    shape = RoundedCornerShape(22.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Box(
+                            Modifier.size(58.dp).clip(RoundedCornerShape(18.dp))
+                                .background(Brush.linearGradient(listOf(Purple, Color(0xFF7654B5)))),
+                            contentAlignment = Alignment.Center
+                        ) { Icon(Icons.Default.GraphicEq, null, tint = Ink, modifier = Modifier.size(34.dp)) }
+                        Text("Music follows your account", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                        Text("Sign in to connect with friends, send messages and keep your Sonicly backup with you.", color = Muted, fontSize = 13.sp)
+                        Surface(
+                            color = Color.White,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth().clickable(enabled = !cloudBusy, onClick = onGoogleAuth)
+                        ) {
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                                Text("G", color = Color(0xFF4285F4), fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+                                Spacer(Modifier.width(12.dp))
+                                Text("Continue with Google", color = Color(0xFF222222), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Divider(Modifier.weight(1f), color = Color(0xFF51495F))
+                            Text("  OR WITH EMAIL  ", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                            Divider(Modifier.weight(1f), color = Color(0xFF51495F))
+                        }
+                        OutlinedTextField(
+                            value = accountEmailInput,
+                            onValueChange = { accountEmailInput = it.trim().take(160) },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            label = { Text("Email address") },
+                            leadingIcon = { Icon(Icons.Default.Email, null) }
+                        )
+                        OutlinedTextField(
+                            value = accountPasswordInput,
+                            onValueChange = { accountPasswordInput = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            label = { Text("Password") },
+                            visualTransformation = PasswordVisualTransformation(),
+                            leadingIcon = { Icon(Icons.Default.Lock, null) }
+                        )
+                        Button(
+                            enabled = !cloudBusy && accountEmailInput.contains("@") && accountPasswordInput.length >= 6,
+                            onClick = {
+                                onCloudAuth(accountEmailInput.trim(), accountPasswordInput, accountModeCreate)
+                                accountPasswordInput = ""
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(if (accountModeCreate) "Create Sonicly account" else "Sign in")
+                        }
+                        TextButton(
+                            onClick = { accountModeCreate = !accountModeCreate },
+                            modifier = Modifier.align(Alignment.CenterHorizontally)
+                        ) {
+                            Text(if (accountModeCreate) "Already have an account? Sign in" else "New to Sonicly? Create an account")
+                        }
+                        Text("Your music files remain on your phone. Account sign-in connects your profile and cloud features.", color = Muted, fontSize = 11.sp)
+                    }
+                }
+            }
+            if (cloudBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (cloudMessage.isNotBlank()) {
+                Surface(color = Color(0xFF211B2B), shape = RoundedCornerShape(13.dp), modifier = Modifier.fillMaxWidth()) {
+                    Text(cloudMessage, color = if (cloudToken.isNotBlank()) Color(0xFF9BE3B3) else Purple, fontSize = 12.sp, modifier = Modifier.padding(13.dp))
+                }
+            }
+            Spacer(Modifier.height(20.dp))
+        }
     } else if (!fullPlayer && tab == "Profile") {
         Column(Modifier.fillMaxSize().background(Ink).padding(22.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1164,13 +1419,13 @@ private fun SoniclyApp(
                 Column(Modifier.padding(16.dp)) {
                     Text("Account", color = Color.White, fontWeight = FontWeight.SemiBold)
                     Text(if (cloudEmail.isBlank()) "Guest mode" else cloudEmail, color = Muted, fontSize = 13.sp)
-                    TextButton(onClick = { showCloudDialog = true }) { Text("Profile and account settings") }
+                    TextButton(onClick = { onTab("Account") }) { Text("Profile and account settings") }
                 }
             }
             TextButton(onClick = { onTab("Settings") }) { Icon(Icons.Default.Settings, null); Text("More settings") }
         }
     } else if (!fullPlayer && tab == "Social") {
-        SoniclySocialCenter(cloudToken, cloudEmail, { onTab("Home") }, { showCloudDialog = true })
+        SoniclySocialCenter(cloudToken, cloudEmail, { onTab("Home") }, { onTab("Account") })
     } else {
     Column(Modifier.fillMaxSize().background(Ink)) {
         if (fullPlayer) {
@@ -1189,7 +1444,7 @@ private fun SoniclyApp(
                     IconButton(onClick = { onTab("Profile") }) {
                         LocalArtwork(profileImageUri, Modifier.size(38.dp).clip(CircleShape), Icons.Default.Person)
                     }
-                    IconButton(onClick = { showCloudDialog = true }) { Icon(Icons.Default.Cloud, "Sonicly Cloud", tint = Purple) }
+                    IconButton(onClick = { onTab("Account") }) { Icon(Icons.Default.Cloud, "Sonicly account", tint = Purple) }
                     IconButton(onClick = onScan) { Icon(Icons.Default.Refresh, "Rescan", tint = Color.White) }
                 }
                 Spacer(Modifier.height(20.dp))
@@ -1291,7 +1546,7 @@ private fun SoniclyApp(
                             { if (selectionMode) { selectedTrackIds = if (track.id in selectedTrackIds) selectedTrackIds - track.id else selectedTrackIds + track.id } else onPlayChosen(shown, track) },
                             { if (favorites.contains(track.id)) onUnfavorite(track) else onFavorite(track) },
                             { addDialogTrack = track },
-                            { if (!selectionMode) { selectionMode = true; selectedTrackIds = setOf(track.id) } else selectedTrackIds = if (track.id in selectedTrackIds) selectedTrackIds - track.id else selectedTrackIds + track.id })
+                            { if (!selectionMode) addDialogTrack = track else selectedTrackIds = if (track.id in selectedTrackIds) selectedTrackIds - track.id else selectedTrackIds + track.id })
                     }
                     if (shown.isEmpty()) item {
                         EmptyState(if (tracks.isEmpty()) "Your music will appear here" else "Nothing here yet",
@@ -1372,6 +1627,23 @@ private suspend fun translateLyricsText(source: String, targetLanguage: String):
 }
 
 @OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SheetSongAction(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, null, tint = Purple, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(13.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Text(subtitle, color = Muted, fontSize = 10.sp)
+        }
+        Icon(Icons.Default.ChevronRight, null, tint = Muted, modifier = Modifier.size(18.dp))
+    }
+}
+
 @Composable
 private fun TrackRow(track: MusicTrack, tab: String, artworkUri: String?, artistOverride: String?, favorite: Boolean, selectionMode: Boolean, selected: Boolean, onPlay: () -> Unit, onFavorite: () -> Unit, onAdd: () -> Unit, onLongPress: () -> Unit) {
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp)).background(Panel).combinedClickable(onClick = onPlay, onLongClick = onLongPress).padding(9.dp), verticalAlignment = Alignment.CenterVertically) {
