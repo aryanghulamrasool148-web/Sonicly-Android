@@ -316,7 +316,7 @@ class MainActivity : ComponentActivity() {
         handleSupabaseAuthIntent(intent)
     }
 
-    private fun persistCloudSession(result: SoniclyCloud.AuthResult) {
+    private fun persistCloudSession(result: SoniclyCloud.AuthResult, openAccount: Boolean = true) {
         val access = result.token?.takeIf { it.isNotBlank() } ?: return
         cloudToken = access
         cloudRefreshToken = result.refreshToken?.takeIf { it.isNotBlank() } ?: cloudRefreshToken
@@ -328,7 +328,7 @@ class MainActivity : ComponentActivity() {
             .putLong("expires_at", result.expiresAt)
             .apply()
         cloudMessage = result.message
-        tab = "Account"
+        if (openAccount) tab = "Account"
     }
 
     private fun refreshSavedCloudSession() {
@@ -336,7 +336,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             try {
                 val renewed = SoniclyCloud.refreshSession(cloudRefreshToken)
-                persistCloudSession(renewed)
+                persistCloudSession(renewed, openAccount = false)
                 cloudMessage = if (cloudEmail.isBlank()) "Your Sonicly account is connected." else "Welcome back, $cloudEmail."
             } catch (_: Exception) {
                 cloudToken = ""
