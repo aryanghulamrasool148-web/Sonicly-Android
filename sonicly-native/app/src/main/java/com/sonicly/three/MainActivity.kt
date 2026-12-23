@@ -79,6 +79,7 @@ class MainActivity : ComponentActivity() {
     private var currentArtist by mutableStateOf("Your music, your way")
     private var currentTrackId by mutableStateOf(0L)
     private var trackArtworks by mutableStateOf<Map<Long, String>>(emptyMap())
+    private var trackArtists by mutableStateOf<Map<Long, String>>(emptyMap())
     private var profileImageUri by mutableStateOf<String?>(null)
     private var pendingArtworkTrackId = 0L
     private var currentChapters by mutableStateOf<List<MusicChapter>>(emptyList())
@@ -148,17 +149,39 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun refreshPlayingArtwork(trackId: Long) {
-        val c = controller ?: return
         val track = tracks.firstOrNull { it.id == trackId } ?: return
+        if (currentTrackId == trackId) {
+            currentTitle = track.title
+            currentArtist = trackArtists[trackId]?.takeIf { it.isNotBlank() } ?: track.artist
+        }
+        val c = controller ?: return
         val replacement = buildMediaItem(track)
         for (index in 0 until c.mediaItemCount) {
-            if (c.getMediaItemAt(index).mediaId == trackId.toString()) c.replaceMediaItem(index, replacement)
+            if (c.getMediaItemAt(index).mediaId == trackId.toString()) {
+                // Replacing the media item refreshes the active MediaSession metadata
+                // without restarting playback, including album art and artist name.
+                c.replaceMediaItem(index, replacement)
+            }
         }
     }
 
+    private fun saveTrackArtist(trackId: Long, artistName: String) {
+        val clean = artistName.trim().take(120)
+        if (trackId <= 0L || clean.isBlank()) return
+        trackArtists = trackArtists + (trackId to clean)
+        val artistJson = JSONObject()
+        trackArtists.forEach { (id, name) -> artistJson.put(id.toString(), name) }
+        getSharedPreferences("sonicly_library", MODE_PRIVATE).edit().putString("track_artists", artistJson.toString()).apply()
+        refreshPlayingArtwork(trackId)
+    }
+
     private fun buildMediaItem(track: MusicTrack): MediaItem {
+        val displayArtist = trackArtists[track.id]?.takeIf { it.isNotBlank() } ?: track.artist
         val metadata = MediaMetadata.Builder()
-            .setTitle(track.title).setArtist(track.artist).setAlbumTitle(track.album)
+            .setTitle(track.title)
+            .setDisplayTitle(track.title)
+            .setArtist(displayArtist)
+            .setAlbumTitle(track.album)
         val artworkUri = trackArtworks[track.id]
         if (!artworkUri.isNullOrBlank()) {
             try {
@@ -173,6 +196,8 @@ class MainActivity : ComponentActivity() {
                         scaled.compress(Bitmap.CompressFormat.JPEG, 88, out)
                         out.toByteArray()
                     }
+                    // MediaSession and the media notification can use the embedded bytes
+                    // directly instead of relying only on a content URI.
                     metadata.setArtworkData(bytes, 3)
                     if (scaled !== bitmap) scaled.recycle()
                     bitmap.recycle()
@@ -219,7 +244,7 @@ class MainActivity : ComponentActivity() {
                     cloudEmail, cloudToken, cloudMessage, cloudBusy,
                     { email, password, create -> authenticateCloud(email, password, create) },
                     { uploadCloudBackup() }, { restoreCloudBackup() }, { logoutCloud() },
-                    trackArtworks, profileImageUri, { pickTrackArtwork(it) }, { pickProfilePhoto() }
+                    trackArtworks, trackArtists, profileImageUri, { pickTrackArtwork(it) }, { pickProfilePhoto() }, { id, name -> saveTrackArtist(id, name) }
                 )
             }
         }
@@ -351,6 +376,17 @@ class MainActivity : ComponentActivity() {
                 }
             }
         } catch (_: Exception) { emptyMap() }
+        trackArtists = try {
+            val artistJson = JSONObject(prefs.getString("track_artists", "{}") ?: "{}")
+            buildMap {
+                val keys = artistJson.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    val name = artistJson.optString(key).trim()
+                    key.toLongOrNull()?.let { id -> if (name.isNotBlank()) put(id, name) }
+                }
+            }
+        } catch (_: Exception) { emptyMap() }
     }
 
     private fun saveCollections() {
@@ -365,8 +401,11 @@ class MainActivity : ComponentActivity() {
         }
         val artJson = JSONObject()
         trackArtworks.forEach { (id, uri) -> artJson.put(id.toString(), uri) }
+        val artistJson = JSONObject()
+        trackArtists.forEach { (id, name) -> artistJson.put(id.toString(), name) }
         prefs.edit().putString("playlists", json.toString()).putString("favorites", favorites.joinToString(","))
-            .putString("recently_played", recentlyPlayed.joinToString(",")).putString("track_artworks", artJson.toString()).apply()
+            .putString("recently_played", recentlyPlayed.joinToString(",")).putString("track_artworks", artJson.toString())
+            .putString("track_artists", artistJson.toString()).apply()
     }
 
     private fun loadChapters(trackId: Long) {
@@ -513,7 +552,7 @@ class MainActivity : ComponentActivity() {
         c.prepare()
         c.play()
         currentTitle = track.title
-        currentArtist = track.artist
+        currentArtist = trackArtists[track.id]?.takeIf { it.isNotBlank() } ?: track.artist
     }
 
     private fun togglePlayback() {
@@ -543,7 +582,8 @@ private fun SoniclyApp(
     onEqBand: (Int, Int) -> Unit, onBass: (Int) -> Unit, onReverb: (Short) -> Unit,
     cloudEmail: String, cloudToken: String, cloudMessage: String, cloudBusy: Boolean,
     onCloudAuth: (String, String, Boolean) -> Unit, onCloudUpload: () -> Unit, onCloudRestore: () -> Unit, onCloudLogout: () -> Unit,
-    trackArtworks: Map<Long, String>, profileImageUri: String?, onPickTrackArtwork: (Long) -> Unit, onPickProfilePhoto: () -> Unit
+    trackArtworks: Map<Long, String>, trackArtists: Map<Long, String>, profileImageUri: String?,
+    onPickTrackArtwork: (Long) -> Unit, onPickProfilePhoto: () -> Unit, onSaveTrackArtist: (Long, String) -> Unit
 ) {
     val context = LocalContext.current
     val uiPrefs = remember { context.getSharedPreferences("sonicly_display", Context.MODE_PRIVATE) }
@@ -567,6 +607,8 @@ private fun SoniclyApp(
     var createDialog by remember { mutableStateOf(false) }
     var playlistName by remember { mutableStateOf("") }
     var addDialogTrack by remember { mutableStateOf<MusicTrack?>(null) }
+    var editArtistTrack by remember { mutableStateOf<MusicTrack?>(null) }
+    var artistNameInput by remember { mutableStateOf("") }
     var selectionMode by remember { mutableStateOf(false) }
     var selectedTrackIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var showSelectedAddDialog by remember { mutableStateOf(false) }
@@ -622,11 +664,47 @@ private fun SoniclyApp(
                 TextButton(onClick = { onPickTrackArtwork(trackForOptions.id); addDialogTrack = null }) {
                     Icon(Icons.Default.Image, null); Spacer(Modifier.width(8.dp)); Text(if (trackArtworks.containsKey(trackForOptions.id)) "Change song picture" else "Add song picture")
                 }
+                TextButton(onClick = {
+                    artistNameInput = trackArtists[trackForOptions.id] ?: trackForOptions.artist.takeUnless { it == "<unknown>" || it == "Unknown artist" }.orEmpty()
+                    editArtistTrack = trackForOptions
+                    addDialogTrack = null
+                }) {
+                    Icon(Icons.Default.Edit, null); Spacer(Modifier.width(8.dp)); Text("Edit artist name")
+                }
                 Text("Add to playlist", color = Muted, fontSize = 12.sp)
                 if (playlists.isEmpty()) Text("Create a playlist first.") else playlists.keys.forEach { name ->
                     TextButton(onClick = { onAddToPlaylist(name, trackForOptions); addDialogTrack = null }) { Text(name) }
                 }
             } }, confirmButton = { TextButton(onClick = { addDialogTrack = null }) { Text("Close") } })
+    }
+
+    if (editArtistTrack != null) {
+        val editingTrack = editArtistTrack!!
+        AlertDialog(
+            onDismissRequest = { editArtistTrack = null },
+            title = { Text("Edit artist name") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(editingTrack.title, color = Muted, fontSize = 12.sp)
+                    OutlinedTextField(
+                        value = artistNameInput,
+                        onValueChange = { artistNameInput = it.take(120) },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("Artist name") },
+                        placeholder = { Text("Enter artist or performer") }
+                    )
+                    Text("This changes the name shown in Sonicly and in the playback notification. Your original audio file is not modified.", color = Muted, fontSize = 11.sp)
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = artistNameInput.isNotBlank(), onClick = {
+                    onSaveTrackArtist(editingTrack.id, artistNameInput)
+                    editArtistTrack = null
+                }) { Text("Save artist") }
+            },
+            dismissButton = { TextButton(onClick = { editArtistTrack = null }) { Text("Cancel") } }
+        )
     }
 
     if (!fullPlayer && tab == "Settings") {
@@ -827,7 +905,7 @@ private fun SoniclyApp(
                 }
                 LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     items(shown, key = { it.id }) { track ->
-                        TrackRow(track, tab, trackArtworks[track.id], favorites.contains(track.id), selectionMode, selectedTrackIds.contains(track.id),
+                        TrackRow(track, tab, trackArtworks[track.id], trackArtists[track.id], favorites.contains(track.id), selectionMode, selectedTrackIds.contains(track.id),
                             { if (selectionMode) { selectedTrackIds = if (track.id in selectedTrackIds) selectedTrackIds - track.id else selectedTrackIds + track.id } else onPlayChosen(shown, track) },
                             { if (favorites.contains(track.id)) onUnfavorite(track) else onFavorite(track) },
                             { addDialogTrack = track },
@@ -913,13 +991,13 @@ private suspend fun translateLyricsText(source: String, targetLanguage: String):
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun TrackRow(track: MusicTrack, tab: String, artworkUri: String?, favorite: Boolean, selectionMode: Boolean, selected: Boolean, onPlay: () -> Unit, onFavorite: () -> Unit, onAdd: () -> Unit, onLongPress: () -> Unit) {
+private fun TrackRow(track: MusicTrack, tab: String, artworkUri: String?, artistOverride: String?, favorite: Boolean, selectionMode: Boolean, selected: Boolean, onPlay: () -> Unit, onFavorite: () -> Unit, onAdd: () -> Unit, onLongPress: () -> Unit) {
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp)).background(Panel).combinedClickable(onClick = onPlay, onLongClick = onLongPress).padding(9.dp), verticalAlignment = Alignment.CenterVertically) {
         LocalArtwork(artworkUri, Modifier.size(46.dp).clip(RoundedCornerShape(11.dp)), if (tab == "Albums") Icons.Default.Album else if (tab == "Artists") Icons.Default.Person else Icons.Default.MusicNote)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(if (tab == "Albums") track.album else if (tab == "Artists") track.artist else track.title, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(if (tab == "Albums") track.artist else if (tab == "Artists") "Artist" else track.artist, color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(if (tab == "Albums") (artistOverride ?: track.artist) else if (tab == "Artists") "Artist" else (artistOverride ?: track.artist), color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (selectionMode) {
             Checkbox(checked = selected, onCheckedChange = { onLongPress() })
