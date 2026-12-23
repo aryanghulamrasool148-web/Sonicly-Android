@@ -37,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.net.URL
@@ -250,6 +251,24 @@ internal fun SoniclySocialCenter(token: String, email: String, onBack: () -> Uni
                 groups = SoniclySocial.groups(token)
                 sharedPlaylists = SoniclySocial.cloudPlaylists(token)
                 status = "Signed in as $email"
+            }
+        }
+    }
+
+
+    LaunchedEffect(token, activeFriend?.optString("user_id"), activeGroup?.optString("id")) {
+        if (token.isNotBlank() && (activeFriend != null || activeGroup != null)) {
+            while (true) {
+                delay(3500)
+                try {
+                    if (activeGroup != null) {
+                        groupMessages = SoniclySocial.groupConversation(token, activeGroup!!.optString("id"))
+                    } else if (activeFriend != null) {
+                        messages = SoniclySocial.conversation(token, activeFriend!!.optString("user_id"))
+                    }
+                } catch (_: Exception) {
+                    // Keep the current conversation visible during temporary network loss.
+                }
             }
         }
     }
