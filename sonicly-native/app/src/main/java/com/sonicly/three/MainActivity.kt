@@ -24,6 +24,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.Canvas
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -43,6 +45,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -244,7 +248,8 @@ class MainActivity : ComponentActivity() {
                     cloudEmail, cloudToken, cloudMessage, cloudBusy,
                     { email, password, create -> authenticateCloud(email, password, create) },
                     { uploadCloudBackup() }, { restoreCloudBackup() }, { logoutCloud() },
-                    trackArtworks, trackArtists, profileImageUri, { pickTrackArtwork(it) }, { pickProfilePhoto() }, { id, name -> saveTrackArtist(id, name) }
+                    trackArtworks, trackArtists, profileImageUri, { pickTrackArtwork(it) }, { pickProfilePhoto() }, { id, name -> saveTrackArtist(id, name) },
+                    { track, next -> enqueueTrack(track, next) }, { oldName, newName -> renamePlaylist(oldName, newName) }
                 )
             }
         }
@@ -444,6 +449,26 @@ class MainActivity : ComponentActivity() {
         saveCollections()
     }
 
+    private fun renamePlaylist(oldName: String, newName: String) {
+        val clean = newName.trim().take(80)
+        if (clean.isBlank() || oldName == clean || playlists.containsKey(clean)) return
+        val songs = playlists[oldName] ?: return
+        playlists = playlists - oldName + (clean to songs)
+        if (selectedPlaylist == oldName) selectedPlaylist = clean
+        saveCollections()
+    }
+
+    private fun enqueueTrack(track: MusicTrack, next: Boolean = false) {
+        val c = controller ?: return
+        val insertionIndex = if (next && c.mediaItemCount > 0) {
+            (c.currentMediaItemIndex + 1).coerceIn(0, c.mediaItemCount)
+        } else c.mediaItemCount
+        c.addMediaItem(insertionIndex, buildMediaItem(track))
+        queueIds = (0 until c.mediaItemCount).mapNotNull { index ->
+            c.getMediaItemAt(index).mediaId.toLongOrNull()
+        }
+    }
+
     private fun deletePlaylist(name: String) {
         playlists = playlists - name
         if (selectedPlaylist == name) selectedPlaylist = null
@@ -583,7 +608,8 @@ private fun SoniclyApp(
     cloudEmail: String, cloudToken: String, cloudMessage: String, cloudBusy: Boolean,
     onCloudAuth: (String, String, Boolean) -> Unit, onCloudUpload: () -> Unit, onCloudRestore: () -> Unit, onCloudLogout: () -> Unit,
     trackArtworks: Map<Long, String>, trackArtists: Map<Long, String>, profileImageUri: String?,
-    onPickTrackArtwork: (Long) -> Unit, onPickProfilePhoto: () -> Unit, onSaveTrackArtist: (Long, String) -> Unit
+    onPickTrackArtwork: (Long) -> Unit, onPickProfilePhoto: () -> Unit, onSaveTrackArtist: (Long, String) -> Unit,
+    onQueueTrack: (MusicTrack, Boolean) -> Unit, onRenamePlaylist: (String, String) -> Unit
 ) {
     val context = LocalContext.current
     val uiPrefs = remember { context.getSharedPreferences("sonicly_display", Context.MODE_PRIVATE) }
@@ -609,6 +635,10 @@ private fun SoniclyApp(
     var addDialogTrack by remember { mutableStateOf<MusicTrack?>(null) }
     var editArtistTrack by remember { mutableStateOf<MusicTrack?>(null) }
     var artistNameInput by remember { mutableStateOf("") }
+    var playlistMenuName by remember { mutableStateOf<String?>(null) }
+    var showRenamePlaylistDialog by remember { mutableStateOf(false) }
+    var renamePlaylistOriginal by remember { mutableStateOf("") }
+    var renamePlaylistInput by remember { mutableStateOf("") }
     var selectionMode by remember { mutableStateOf(false) }
     var selectedTrackIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var showSelectedAddDialog by remember { mutableStateOf(false) }
@@ -649,6 +679,25 @@ private fun SoniclyApp(
             confirmButton = { TextButton(onClick = { onCreate(playlistName); playlistName = ""; createDialog = false }) { Text("Create") } },
             dismissButton = { TextButton(onClick = { createDialog = false }) { Text("Cancel") } })
     }
+    if (showRenamePlaylistDialog) {
+        AlertDialog(
+            onDismissRequest = { showRenamePlaylistDialog = false },
+            title = { Text("Rename playlist") },
+            text = { OutlinedTextField(
+                value = renamePlaylistInput,
+                onValueChange = { renamePlaylistInput = it.take(80) },
+                singleLine = true,
+                label = { Text("Playlist name") }
+            ) },
+            confirmButton = {
+                TextButton(enabled = renamePlaylistInput.isNotBlank(), onClick = {
+                    onRenamePlaylist(renamePlaylistOriginal, renamePlaylistInput)
+                    showRenamePlaylistDialog = false
+                }) { Text("Save name") }
+            },
+            dismissButton = { TextButton(onClick = { showRenamePlaylistDialog = false }) { Text("Cancel") } }
+        )
+    }
     if (showSelectedAddDialog) {
         AlertDialog(onDismissRequest = { showSelectedAddDialog = false }, title = { Text("Add selected songs") },
             text = { Column { if (playlists.isEmpty()) Text("Create a playlist first.") else playlists.keys.forEach { name -> TextButton(onClick = {
@@ -661,6 +710,12 @@ private fun SoniclyApp(
         val trackForOptions = addDialogTrack!!
         AlertDialog(onDismissRequest = { addDialogTrack = null }, title = { Text("Song options") },
             text = { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = { onQueueTrack(trackForOptions, true); addDialogTrack = null }) {
+                    Icon(Icons.Default.SkipNext, null); Spacer(Modifier.width(8.dp)); Text("Play next")
+                }
+                TextButton(onClick = { onQueueTrack(trackForOptions, false); addDialogTrack = null }) {
+                    Icon(Icons.Default.PlaylistAdd, null); Spacer(Modifier.width(8.dp)); Text("Add to queue")
+                }
                 TextButton(onClick = { onPickTrackArtwork(trackForOptions.id); addDialogTrack = null }) {
                     Icon(Icons.Default.Image, null); Spacer(Modifier.width(8.dp)); Text(if (trackArtworks.containsKey(trackForOptions.id)) "Change song picture" else "Add song picture")
                 }
@@ -718,10 +773,15 @@ private fun SoniclyApp(
             }
             when (settingsSection) {
                 "Overview" -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    listOf("Profile settings" to "Profile photo, account and identity", "App settings" to "Screen size, colors and appearance", "Friends & chat settings" to "Privacy, requests and chat media").forEach { (name, detail) ->
+                    listOf(
+                        "Profile settings" to "Profile photo, account and identity",
+                        "App settings" to "Screen size, colors and appearance",
+                        "Playback & songs" to "Equalizer, track actions and queue controls",
+                        "Friends & chat settings" to "Privacy, requests and chat media"
+                    ).forEach { (name, detail) ->
                         Surface(color = Panel, shape = RoundedCornerShape(17.dp), modifier = Modifier.fillMaxWidth().clickable { settingsSection = name }) {
                             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(when (name) { "Profile settings" -> Icons.Default.Person; "App settings" -> Icons.Default.Palette; else -> Icons.Default.People }, null, tint = Purple, modifier = Modifier.size(26.dp))
+                                Icon(when (name) { "Profile settings" -> Icons.Default.Person; "App settings" -> Icons.Default.Palette; "Playback & songs" -> Icons.Default.GraphicEq; else -> Icons.Default.People }, null, tint = Purple, modifier = Modifier.size(26.dp))
                                 Spacer(Modifier.width(13.dp))
                                 Column(Modifier.weight(1f)) { Text(name, color = Color.White, fontWeight = FontWeight.SemiBold); Text(detail, color = Muted, fontSize = 12.sp) }
                                 Icon(Icons.Default.ChevronRight, null, tint = Muted)
@@ -746,6 +806,24 @@ private fun SoniclyApp(
                             TextButton(onClick = { showCloudDialog = true }) { Text(if (cloudEmail.isBlank()) "Sign in or create account" else "Manage account") }
                         }
                     }
+                }
+                "Playback & songs" -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Surface(color = Panel, shape = RoundedCornerShape(16.dp)) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Song actions", color = Color.White, fontWeight = FontWeight.SemiBold)
+                            Text("Open a song’s three-dot menu to play it next, add it to the queue, change its artwork, edit its artist name, or add it to a playlist.", color = Muted, fontSize = 12.sp)
+                        }
+                    }
+                    Surface(color = Panel, shape = RoundedCornerShape(16.dp)) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Audio laboratory", color = Color.White, fontWeight = FontWeight.SemiBold)
+                            Text("The five-band equalizer, bass boost and reverb are available from the Graphic EQ button on the full player.", color = Muted, fontSize = 12.sp)
+                            Button(onClick = onOpenPlayer, enabled = title != "Choose a song") {
+                                Icon(Icons.Default.GraphicEq, null); Spacer(Modifier.width(8.dp)); Text("Open player")
+                            }
+                        }
+                    }
+                    Text("Queue changes apply to the current playback session. Playlist names and membership are saved on this phone.", color = Muted, fontSize = 11.sp)
                 }
                 "App settings" -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Surface(color = Panel, shape = RoundedCornerShape(14.dp)) {
@@ -869,15 +947,38 @@ private fun SoniclyApp(
                 }
                 LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
                     items(playlists.keys.toList()) { name ->
-                        Row(Modifier.fillMaxWidth().padding(vertical = 5.dp).clip(RoundedCornerShape(16.dp)).background(Panel).clickable { onSelectedPlaylist(name) }.padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.QueueMusic, null, tint = Purple, modifier = Modifier.size(30.dp))
-                            Spacer(Modifier.width(13.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(name, color = Color.White, fontWeight = FontWeight.SemiBold)
-                                Text("${playlists[name]?.size ?: 0} songs", color = Muted, fontSize = 12.sp)
+                        val coverTrack = tracks.firstOrNull { it.id in (playlists[name] ?: emptyList()) }
+                        Surface(color = Panel, shape = RoundedCornerShape(17.dp), modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+                            Row(
+                                Modifier.fillMaxWidth().clickable { onSelectedPlaylist(name) }.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                LocalArtwork(coverTrack?.let { trackArtworks[it.id] }, Modifier.size(64.dp).clip(RoundedCornerShape(11.dp)), Icons.Default.QueueMusic)
+                                Spacer(Modifier.width(13.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(name, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text("${playlists[name]?.size ?: 0} songs · Playlist", color = Muted, fontSize = 12.sp)
+                                }
+                                Box {
+                                    IconButton(onClick = { playlistMenuName = name }) { Icon(Icons.Default.MoreVert, "Playlist settings", tint = Color.White) }
+                                    DropdownMenu(expanded = playlistMenuName == name, onDismissRequest = { playlistMenuName = null }) {
+                                        DropdownMenuItem(text = { Text("Rename playlist") }, onClick = {
+                                            renamePlaylistOriginal = name
+                                            renamePlaylistInput = name
+                                            showRenamePlaylistDialog = true
+                                            playlistMenuName = null
+                                        }, leadingIcon = { Icon(Icons.Default.Edit, null) })
+                                        DropdownMenuItem(text = { Text("Share playlist") }, onClick = {
+                                            onSharePlaylist(name)
+                                            playlistMenuName = null
+                                        }, leadingIcon = { Icon(Icons.Default.Share, null) })
+                                        DropdownMenuItem(text = { Text("Delete playlist") }, onClick = {
+                                            onDeletePlaylist(name)
+                                            playlistMenuName = null
+                                        }, leadingIcon = { Icon(Icons.Default.DeleteOutline, null) })
+                                    }
+                                }
                             }
-                            IconButton(onClick = { onSharePlaylist(name) }) { Icon(Icons.Default.Share, "Sync and share playlist", tint = Purple) }
-                            IconButton(onClick = { onDeletePlaylist(name) }) { Icon(Icons.Default.DeleteOutline, "Delete playlist", tint = Muted) }
                         }
                     }
                     if (playlists.isEmpty()) item { EmptyState("No playlists yet", "Create a playlist and add songs from your library.", Icons.Default.QueueMusic) }
@@ -892,8 +993,18 @@ private fun SoniclyApp(
                         TextButton(onClick = onScan) { Text("SCAN", color = Purple, fontWeight = FontWeight.Bold) }
                     }
                 } else if (tab == "Playlists") {
-                    Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                         TextButton(onClick = { onSelectedPlaylist(null) }) { Icon(Icons.Default.ArrowBack, null); Text("All playlists") }
+                        Spacer(Modifier.weight(1f))
+                        TextButton(onClick = {
+                            renamePlaylistOriginal = selectedPlaylist ?: ""
+                            renamePlaylistInput = selectedPlaylist ?: ""
+                            showRenamePlaylistDialog = true
+                        }) { Icon(Icons.Default.Edit, null); Text("Rename") }
+                        FilledTonalButton(
+                            enabled = !playlistTracks.isNullOrEmpty(),
+                            onClick = { val list = playlistTracks ?: emptyList(); list.firstOrNull()?.let { onPlayChosen(list, it) } }
+                        ) { Icon(Icons.Default.PlayArrow, null); Text("Play") }
                     }
                 }
                 if (selectionMode) {
@@ -1113,10 +1224,20 @@ private fun FullPlayer(title: String, artist: String, playing: Boolean, onToggle
                         }, label = { Text(name) })
                     }
                 }
-                levels.forEachIndexed { index, value ->
-                    Column {
-                        Text(listOf("60 Hz", "230 Hz", "910 Hz", "3.6 kHz", "14 kHz")[index], fontSize = 12.sp)
-                        Slider(value = value, onValueChange = { v -> levels[index] = v; onEqBand(index, (v * 1500).toInt()) }, valueRange = -1f..1f)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                    levels.forEachIndexed { index, value ->
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(48.dp)) {
+                            Text(listOf("60", "230", "910", "3.6k", "14k")[index], fontSize = 9.sp, color = Muted)
+                            Box(Modifier.width(34.dp).height(132.dp), contentAlignment = Alignment.Center) {
+                                Slider(
+                                    value = value,
+                                    onValueChange = { v -> levels[index] = v; onEqBand(index, (v * 1500).toInt()) },
+                                    valueRange = -1f..1f,
+                                    modifier = Modifier.requiredWidth(126.dp).requiredHeight(32.dp).rotate(-90f)
+                                )
+                            }
+                            Text("Hz", fontSize = 9.sp, color = Muted)
+                        }
                     }
                 }
                 Text("Bass boost", fontWeight = FontWeight.Bold)
@@ -1129,44 +1250,94 @@ private fun FullPlayer(title: String, artist: String, playing: Boolean, onToggle
                 }
             }
         } }, confirmButton = { TextButton(onClick = { showEffects = false }) { Text("Done") } })
-    Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF3B2850), Ink))).padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    val discAnimation = rememberInfiniteTransition()
+    val discRotation by discAnimation.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(animation = tween(14000, easing = LinearEasing), repeatMode = RepeatMode.Restart)
+    )
+    val pulseAnimation by discAnimation.animateFloat(
+        initialValue = 0.94f,
+        targetValue = 1.04f,
+        animationSpec = infiniteRepeatable(animation = tween(430, easing = FastOutSlowInEasing), repeatMode = RepeatMode.Reverse)
+    )
+    val livePulse = if (playing) pulseAnimation else 0.96f
+    Column(
+        Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF30223F), Color(0xFF15131A), Ink)))
+            .padding(horizontal = 22.dp, vertical = 9.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onClose) { Icon(Icons.Default.KeyboardArrowDown, "Close player", tint = Color.White, modifier = Modifier.size(32.dp)) }
-            Text("NOW PLAYING", color = Purple, fontWeight = FontWeight.Bold, letterSpacing = 2.sp, modifier = Modifier.weight(1f))
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("PLAYING FROM YOUR LIBRARY", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
+                Text("Now playing", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            }
             IconButton(onClick = { showEffects = true }) { Icon(Icons.Default.GraphicEq, "Audio laboratory", tint = Purple) }
         }
-        Spacer(Modifier.weight(1f))
-        LocalArtwork(artworkUri, Modifier.fillMaxWidth().aspectRatio(1f).padding(18.dp).clip(RoundedCornerShape(30.dp)), Icons.Default.GraphicEq)
-        Spacer(Modifier.height(30.dp))
-        Text(title, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(artist, color = Muted, fontSize = 15.sp)
-        Spacer(Modifier.height(18.dp))
-        Slider(value = if (duration > 0) position.coerceIn(0L, duration).toFloat() else 0f,
-            onValueChange = { if (duration > 0) onSeek(it.toLong()) }, valueRange = 0f..duration.coerceAtLeast(1L).toFloat(), enabled = duration > 0)
+        Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(278.dp), contentAlignment = Alignment.Center) {
+                Canvas(Modifier.fillMaxSize()) {
+                    val radius = size.minDimension / 2f
+                    drawCircle(
+                        color = Purple.copy(alpha = (0.34f * (livePulse - 0.75f) / 0.29f).coerceIn(0.12f, 0.42f)),
+                        radius = radius * livePulse,
+                        style = Stroke(width = 5.dp.toPx())
+                    )
+                    drawCircle(color = Purple.copy(alpha = 0.18f), radius = radius * 0.91f, style = Stroke(width = 1.5.dp.toPx()))
+                    drawCircle(color = Color.White.copy(alpha = 0.06f), radius = radius * 0.84f, style = Stroke(width = 1.dp.toPx()))
+                }
+                Box(
+                    Modifier.size(246.dp).rotate(discRotation).clip(CircleShape)
+                        .background(Brush.radialGradient(listOf(Color(0xFF48434D), Color(0xFF17151B), Color(0xFF08080B)))),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Canvas(Modifier.fillMaxSize()) {
+                        for (groove in 1..11) {
+                            drawCircle(
+                                color = Color.White.copy(alpha = if (groove % 2 == 0) 0.12f else 0.07f),
+                                radius = size.minDimension * (0.22f + groove * 0.031f),
+                                style = Stroke(width = 1.dp.toPx())
+                            )
+                        }
+                        drawCircle(color = Color.Black.copy(alpha = 0.55f), radius = size.minDimension * 0.20f)
+                    }
+                    LocalArtwork(artworkUri, Modifier.size(96.dp).clip(CircleShape), Icons.Default.GraphicEq)
+                }
+                Box(Modifier.size(12.dp).clip(CircleShape).background(Color(0xFFDDD9E3)))
+            }
+        }
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.Start) {
+            Text(title, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(artist, color = Muted, fontSize = 14.sp, maxLines = 1)
+        }
+        Spacer(Modifier.height(9.dp))
+        Slider(
+            value = if (duration > 0) position.coerceIn(0L, duration).toFloat() else 0f,
+            onValueChange = { if (duration > 0) onSeek(it.toLong()) },
+            valueRange = 0f..duration.coerceAtLeast(1L).toFloat(),
+            enabled = duration > 0
+        )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(formatTime(position), color = Muted, fontSize = 11.sp)
             Text(formatTime(duration), color = Muted, fontSize = 11.sp)
         }
-        Spacer(Modifier.height(4.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-            TextButton(onClick = { showChapters = true }) { Icon(Icons.Default.Bookmarks, null); Spacer(Modifier.width(6.dp)); Text("Chapters (" + chapters.size + ")") }
-            TextButton(onClick = { showLyrics = true }) { Icon(Icons.Default.MusicNote, null); Spacer(Modifier.width(6.dp)); Text("Lyrics") }
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { showChapters = true }) { Icon(Icons.Default.Bookmarks, null); Spacer(Modifier.width(4.dp)); Text("Chapters") }
+            TextButton(onClick = { showLyrics = true }) { Icon(Icons.Default.MusicNote, null); Spacer(Modifier.width(4.dp)); Text("Lyrics") }
             IconButton(onClick = onShuffle) { Icon(Icons.Default.Shuffle, "Shuffle", tint = if (shuffleEnabled) Purple else Muted) }
-            IconButton(onClick = onRepeat) { Icon(if (repeatMode == Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat, "Repeat mode", tint = if (repeatMode == Player.REPEAT_MODE_OFF) Muted else Purple) }
+            IconButton(onClick = onRepeat) { Icon(if (repeatMode == Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat, "Repeat", tint = if (repeatMode == Player.REPEAT_MODE_OFF) Muted else Purple) }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { onSeek((position - 10000L).coerceAtLeast(0L)) }) { Icon(Icons.Default.Replay10, "Back 10 seconds", tint = Color.White) }
-            IconButton(onClick = onPrevious) { Icon(Icons.Default.SkipPrevious, "Previous", tint = Color.White, modifier = Modifier.size(38.dp)) }
-            FilledIconButton(onClick = onToggle, modifier = Modifier.size(68.dp), colors = IconButtonDefaults.filledIconButtonColors(containerColor = Purple, contentColor = Ink)) {
-                Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, "Play or pause", modifier = Modifier.size(38.dp))
+            IconButton(onClick = onPrevious) { Icon(Icons.Default.SkipPrevious, "Previous", tint = Color.White, modifier = Modifier.size(35.dp)) }
+            FilledIconButton(onClick = onToggle, modifier = Modifier.size(64.dp), colors = IconButtonDefaults.filledIconButtonColors(containerColor = Purple, contentColor = Ink)) {
+                Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, "Play or pause", modifier = Modifier.size(36.dp))
             }
-            IconButton(onClick = onNext) { Icon(Icons.Default.SkipNext, "Next", tint = Color.White, modifier = Modifier.size(38.dp)) }
+            IconButton(onClick = onNext) { Icon(Icons.Default.SkipNext, "Next", tint = Color.White, modifier = Modifier.size(35.dp)) }
             IconButton(onClick = { onSeek((position + 10000L).coerceAtMost(duration)) }) { Icon(Icons.Default.Forward10, "Forward 10 seconds", tint = Color.White) }
         }
-        Spacer(Modifier.weight(1f))
-        Text("Playback controls", color = Muted, fontSize = 12.sp)
+        Text("Vinyl spins during playback · outer ring pulses with the player", color = Muted, fontSize = 10.sp)
     }
 }
 
