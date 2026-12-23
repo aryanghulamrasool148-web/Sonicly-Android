@@ -1,6 +1,10 @@
 package com.sonicly.three
 
 import android.Manifest
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import java.io.ByteArrayOutputStream
 import android.content.ComponentName
 import android.content.ContentUris
 import android.content.pm.PackageManager
@@ -15,8 +19,11 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -31,6 +38,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -38,6 +49,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.security.crypto.EncryptedSharedPreferences
@@ -56,8 +68,8 @@ private data class MusicChapter(val title: String, val positionMs: Long)
 private data class MusicTrack(val id: Long, val title: String, val artist: String, val album: String, val uri: android.net.Uri)
 
 private val Ink = Color(0xFF0D0B13)
-private val Panel = Color(0xFF1B1723)
-private val Purple = Color(0xFFB99BFF)
+private var Panel = Color(0xFF1B1723)
+private var Purple = Color(0xFFB99BFF)
 private val Muted = Color(0xFFAAA2B5)
 
 class MainActivity : ComponentActivity() {
@@ -66,6 +78,9 @@ class MainActivity : ComponentActivity() {
     private var currentTitle by mutableStateOf("Choose a song")
     private var currentArtist by mutableStateOf("Your music, your way")
     private var currentTrackId by mutableStateOf(0L)
+    private var trackArtworks by mutableStateOf<Map<Long, String>>(emptyMap())
+    private var profileImageUri by mutableStateOf<String?>(null)
+    private var pendingArtworkTrackId = 0L
     private var currentChapters by mutableStateOf<List<MusicChapter>>(emptyList())
     private var playing by mutableStateOf(false)
     private var query by mutableStateOf("")
@@ -101,12 +116,78 @@ class MainActivity : ComponentActivity() {
     )
 
     private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { if (it) scanMusic() }
+    private val imagePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            try { contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
+            val savedUri = uri.toString()
+            if (pendingArtworkTrackId > 0L) {
+                trackArtworks = trackArtworks + (pendingArtworkTrackId to savedUri)
+                saveArtworkMap()
+                refreshPlayingArtwork(pendingArtworkTrackId)
+            } else {
+                profileImageUri = savedUri
+                getSharedPreferences("sonicly_profile", MODE_PRIVATE).edit().putString("profile_photo", savedUri).apply()
+            }
+        }
+    }
+
+    private fun pickTrackArtwork(trackId: Long) {
+        pendingArtworkTrackId = trackId
+        imagePicker.launch(arrayOf("image/*"))
+    }
+
+    private fun pickProfilePhoto() {
+        pendingArtworkTrackId = 0L
+        imagePicker.launch(arrayOf("image/*"))
+    }
+
+    private fun saveArtworkMap() {
+        val json = JSONObject()
+        trackArtworks.forEach { (id, uri) -> json.put(id.toString(), uri) }
+        getSharedPreferences("sonicly_library", MODE_PRIVATE).edit().putString("track_artworks", json.toString()).apply()
+    }
+
+    private fun refreshPlayingArtwork(trackId: Long) {
+        val c = controller ?: return
+        val track = tracks.firstOrNull { it.id == trackId } ?: return
+        val replacement = buildMediaItem(track)
+        for (index in 0 until c.mediaItemCount) {
+            if (c.getMediaItemAt(index).mediaId == trackId.toString()) c.replaceMediaItem(index, replacement)
+        }
+    }
+
+    private fun buildMediaItem(track: MusicTrack): MediaItem {
+        val metadata = MediaMetadata.Builder()
+            .setTitle(track.title).setArtist(track.artist).setAlbumTitle(track.album)
+        val artworkUri = trackArtworks[track.id]
+        if (!artworkUri.isNullOrBlank()) {
+            try {
+                val uri = android.net.Uri.parse(artworkUri)
+                metadata.setArtworkUri(uri)
+                val bitmap = contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+                if (bitmap != null) {
+                    val maxSide = 512
+                    val scale = minOf(1f, maxSide.toFloat() / maxOf(bitmap.width, bitmap.height).toFloat())
+                    val scaled = if (scale < 1f) Bitmap.createScaledBitmap(bitmap, (bitmap.width * scale).toInt().coerceAtLeast(1), (bitmap.height * scale).toInt().coerceAtLeast(1), true) else bitmap
+                    val bytes = ByteArrayOutputStream().use { out ->
+                        scaled.compress(Bitmap.CompressFormat.JPEG, 88, out)
+                        out.toByteArray()
+                    }
+                    metadata.setArtworkData(bytes, 3)
+                    if (scaled !== bitmap) scaled.recycle()
+                    bitmap.recycle()
+                }
+            } catch (_: Exception) { }
+        }
+        return MediaItem.Builder().setMediaId(track.id.toString()).setUri(track.uri).setMediaMetadata(metadata.build()).build()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.statusBarColor = android.graphics.Color.rgb(13, 11, 19)
         window.navigationBarColor = android.graphics.Color.rgb(13, 11, 19)
         loadCollections()
+        profileImageUri = getSharedPreferences("sonicly_profile", MODE_PRIVATE).getString("profile_photo", null)
         val cloudPrefs = secureCloudPrefs()
         val legacyCloudPrefs = getSharedPreferences("sonicly_cloud", MODE_PRIVATE)
         if (!cloudPrefs.contains("access_token") && legacyCloudPrefs.contains("access_token")) {
@@ -137,7 +218,8 @@ class MainActivity : ComponentActivity() {
                     eqAvailable, { band, level -> applyEqualizer(band, level) }, { strength -> applyBass(strength) }, { preset -> applyReverb(preset) },
                     cloudEmail, cloudToken, cloudMessage, cloudBusy,
                     { email, password, create -> authenticateCloud(email, password, create) },
-                    { uploadCloudBackup() }, { restoreCloudBackup() }, { logoutCloud() }
+                    { uploadCloudBackup() }, { restoreCloudBackup() }, { logoutCloud() },
+                    trackArtworks, profileImageUri, { pickTrackArtwork(it) }, { pickProfilePhoto() }
                 )
             }
         }
@@ -258,6 +340,17 @@ class MainActivity : ComponentActivity() {
             }
         } catch (_: Exception) { }
         playlists = saved
+        trackArtworks = try {
+            val artJson = JSONObject(prefs.getString("track_artworks", "{}") ?: "{}")
+            buildMap {
+                val keys = artJson.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    val uri = artJson.optString(key)
+                    key.toLongOrNull()?.let { id -> if (uri.isNotBlank()) put(id, uri) }
+                }
+            }
+        } catch (_: Exception) { emptyMap() }
     }
 
     private fun saveCollections() {
@@ -270,7 +363,10 @@ class MainActivity : ComponentActivity() {
             item.put("ids", array)
             json.put(item)
         }
-        prefs.edit().putString("playlists", json.toString()).putString("favorites", favorites.joinToString(",")).putString("recently_played", recentlyPlayed.joinToString(",")).apply()
+        val artJson = JSONObject()
+        trackArtworks.forEach { (id, uri) -> artJson.put(id.toString(), uri) }
+        prefs.edit().putString("playlists", json.toString()).putString("favorites", favorites.joinToString(","))
+            .putString("recently_played", recentlyPlayed.joinToString(",")).putString("track_artworks", artJson.toString()).apply()
     }
 
     private fun loadChapters(trackId: Long) {
@@ -412,10 +508,7 @@ class MainActivity : ComponentActivity() {
         loadChapters(track.id)
         recentlyPlayed = (listOf(track.id) + recentlyPlayed.filterNot { it == track.id }).take(100)
         saveCollections()
-        val queue = queueTracks.map { item ->
-            MediaItem.Builder().setMediaId(item.id.toString()).setUri(item.uri)
-                .setMediaMetadata(MediaMetadata.Builder().setTitle(item.title).setArtist(item.artist).setAlbumTitle(item.album).build()).build()
-        }
+        val queue = queueTracks.map { item -> buildMediaItem(item) }
         c.setMediaItems(queue, queueTracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0), 0L)
         c.prepare()
         c.play()
@@ -449,8 +542,28 @@ private fun SoniclyApp(
     onPlayChosen: (List<MusicTrack>, MusicTrack) -> Unit, position: Long, duration: Long, onSeek: (Long) -> Unit, shuffleEnabled: Boolean, onShuffle: () -> Unit, onRepeat: () -> Unit, repeatMode: Int, eqAvailable: Boolean,
     onEqBand: (Int, Int) -> Unit, onBass: (Int) -> Unit, onReverb: (Short) -> Unit,
     cloudEmail: String, cloudToken: String, cloudMessage: String, cloudBusy: Boolean,
-    onCloudAuth: (String, String, Boolean) -> Unit, onCloudUpload: () -> Unit, onCloudRestore: () -> Unit, onCloudLogout: () -> Unit
+    onCloudAuth: (String, String, Boolean) -> Unit, onCloudUpload: () -> Unit, onCloudRestore: () -> Unit, onCloudLogout: () -> Unit,
+    trackArtworks: Map<Long, String>, profileImageUri: String?, onPickTrackArtwork: (Long) -> Unit, onPickProfilePhoto: () -> Unit
 ) {
+    val context = LocalContext.current
+    val uiPrefs = remember { context.getSharedPreferences("sonicly_display", Context.MODE_PRIVATE) }
+    var screenScale by remember { mutableFloatStateOf(uiPrefs.getFloat("screen_scale", 0.88f).coerceIn(0.75f, 1f)) }
+    var accentHue by remember { mutableFloatStateOf(uiPrefs.getFloat("accent_hue", 270f)) }
+    var accentSaturation by remember { mutableFloatStateOf(uiPrefs.getFloat("accent_sat", 0.38f)) }
+    var accentBrightness by remember { mutableFloatStateOf(uiPrefs.getFloat("accent_bright", 0.96f)) }
+    var surfaceHue by remember { mutableFloatStateOf(uiPrefs.getFloat("surface_hue", 270f)) }
+    var surfaceSaturation by remember { mutableFloatStateOf(uiPrefs.getFloat("surface_sat", 0.32f)) }
+    var surfaceBrightness by remember { mutableFloatStateOf(uiPrefs.getFloat("surface_bright", 0.12f)) }
+    var settingsSection by remember { mutableStateOf("Overview") }
+    var privateProfile by remember { mutableStateOf(uiPrefs.getBoolean("private_profile", false)) }
+    var friendRequestAlerts by remember { mutableStateOf(uiPrefs.getBoolean("friend_alerts", true)) }
+    var chatMediaAutoLoad by remember { mutableStateOf(uiPrefs.getBoolean("chat_media_auto", false)) }
+    val accentColor = Color.hsv(accentHue, accentSaturation, accentBrightness)
+    val surfaceColor = Color.hsv(surfaceHue, surfaceSaturation, surfaceBrightness)
+    val baseDensity = LocalDensity.current
+    SideEffect { Purple = accentColor; Panel = surfaceColor }
+    CompositionLocalProvider(LocalDensity provides Density(baseDensity.density * screenScale, baseDensity.fontScale)) {
+    MaterialTheme(colorScheme = darkColorScheme(background = Ink, surface = surfaceColor, primary = accentColor, onBackground = Color.White, onSurface = Color.White)) {
     var createDialog by remember { mutableStateOf(false) }
     var playlistName by remember { mutableStateOf("") }
     var addDialogTrack by remember { mutableStateOf<MusicTrack?>(null) }
@@ -503,17 +616,140 @@ private fun SoniclyApp(
             confirmButton = { TextButton(onClick = { showSelectedAddDialog = false }) { Text("Close") } })
     }
     if (addDialogTrack != null) {
-        AlertDialog(onDismissRequest = { addDialogTrack = null }, title = { Text("Add to playlist") },
-            text = { Column { if (playlists.isEmpty()) Text("Create a playlist first.") else playlists.keys.forEach { name -> TextButton(onClick = { onAddToPlaylist(name, addDialogTrack!!); addDialogTrack = null }) { Text(name) } } } },
-            confirmButton = { TextButton(onClick = { addDialogTrack = null }) { Text("Close") } })
+        val trackForOptions = addDialogTrack!!
+        AlertDialog(onDismissRequest = { addDialogTrack = null }, title = { Text("Song options") },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = { onPickTrackArtwork(trackForOptions.id); addDialogTrack = null }) {
+                    Icon(Icons.Default.Image, null); Spacer(Modifier.width(8.dp)); Text(if (trackArtworks.containsKey(trackForOptions.id)) "Change song picture" else "Add song picture")
+                }
+                Text("Add to playlist", color = Muted, fontSize = 12.sp)
+                if (playlists.isEmpty()) Text("Create a playlist first.") else playlists.keys.forEach { name ->
+                    TextButton(onClick = { onAddToPlaylist(name, trackForOptions); addDialogTrack = null }) { Text(name) }
+                }
+            } }, confirmButton = { TextButton(onClick = { addDialogTrack = null }) { Text("Close") } })
     }
 
-    if (!fullPlayer && tab == "Social") {
+    if (!fullPlayer && tab == "Settings") {
+        Column(Modifier.fillMaxSize().background(Ink).padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Settings", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                IconButton(onClick = { onTab("Home") }) { Icon(Icons.Default.Close, "Close settings", tint = Muted) }
+            }
+            if (settingsSection != "Overview") {
+                TextButton(onClick = { settingsSection = "Overview" }) { Icon(Icons.Default.ArrowBack, null); Text("All settings") }
+            }
+            when (settingsSection) {
+                "Overview" -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    listOf("Profile settings" to "Profile photo, account and identity", "App settings" to "Screen size, colors and appearance", "Friends & chat settings" to "Privacy, requests and chat media").forEach { (name, detail) ->
+                        Surface(color = Panel, shape = RoundedCornerShape(17.dp), modifier = Modifier.fillMaxWidth().clickable { settingsSection = name }) {
+                            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(when (name) { "Profile settings" -> Icons.Default.Person; "App settings" -> Icons.Default.Palette; else -> Icons.Default.People }, null, tint = Purple, modifier = Modifier.size(26.dp))
+                                Spacer(Modifier.width(13.dp))
+                                Column(Modifier.weight(1f)) { Text(name, color = Color.White, fontWeight = FontWeight.SemiBold); Text(detail, color = Muted, fontSize = 12.sp) }
+                                Icon(Icons.Default.ChevronRight, null, tint = Muted)
+                            }
+                        }
+                    }
+                }
+                "Profile settings" -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        LocalArtwork(profileImageUri, Modifier.size(76.dp).clip(CircleShape), Icons.Default.Person)
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(if (cloudEmail.isBlank()) "Local profile" else cloudEmail, color = Color.White, fontWeight = FontWeight.SemiBold)
+                            Text("Your profile picture appears on the Home screen.", color = Muted, fontSize = 12.sp)
+                        }
+                    }
+                    Button(onClick = onPickProfilePhoto) { Icon(Icons.Default.AddAPhoto, null); Spacer(Modifier.width(8.dp)); Text("Change profile picture") }
+                    Surface(color = Panel, shape = RoundedCornerShape(14.dp)) {
+                        Column(Modifier.padding(14.dp)) {
+                            Text("Sonicly account", color = Color.White, fontWeight = FontWeight.SemiBold)
+                            Text(if (cloudEmail.isBlank()) "Guest mode · Your local library stays on this phone." else "Signed in as $cloudEmail", color = Muted, fontSize = 12.sp)
+                            TextButton(onClick = { showCloudDialog = true }) { Text(if (cloudEmail.isBlank()) "Sign in or create account" else "Manage account") }
+                        }
+                    }
+                }
+                "App settings" -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Surface(color = Panel, shape = RoundedCornerShape(14.dp)) {
+                        Column(Modifier.padding(14.dp)) {
+                            Text("Screen size adjustment", color = Color.White, fontWeight = FontWeight.SemiBold)
+                            Text("Compact  ←  ${(screenScale * 100).toInt()}%  →  Larger", color = Muted, fontSize = 12.sp)
+                            Slider(value = screenScale, onValueChange = { screenScale = it; uiPrefs.edit().putFloat("screen_scale", it).apply() }, valueRange = 0.75f..1f)
+                        }
+                    }
+                    Surface(color = Panel, shape = RoundedCornerShape(14.dp)) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Text("Primary palette", color = Color.White, fontWeight = FontWeight.SemiBold)
+                            Box(Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(8.dp)).background(accentColor))
+                            Text("Hue", color = Muted, fontSize = 11.sp)
+                            Slider(value = accentHue, onValueChange = { accentHue = it; uiPrefs.edit().putFloat("accent_hue", it).apply() }, valueRange = 0f..360f)
+                            Text("Saturation", color = Muted, fontSize = 11.sp)
+                            Slider(value = accentSaturation, onValueChange = { accentSaturation = it; uiPrefs.edit().putFloat("accent_sat", it).apply() }, valueRange = 0f..1f)
+                            Text("Brightness", color = Muted, fontSize = 11.sp)
+                            Slider(value = accentBrightness, onValueChange = { accentBrightness = it; uiPrefs.edit().putFloat("accent_bright", it).apply() }, valueRange = 0.2f..1f)
+                        }
+                    }
+                    Surface(color = Panel, shape = RoundedCornerShape(14.dp)) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Text("Secondary palette · panels", color = Color.White, fontWeight = FontWeight.SemiBold)
+                            Box(Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(8.dp)).background(surfaceColor))
+                            Text("Hue", color = Muted, fontSize = 11.sp)
+                            Slider(value = surfaceHue, onValueChange = { surfaceHue = it; uiPrefs.edit().putFloat("surface_hue", it).apply() }, valueRange = 0f..360f)
+                            Text("Saturation", color = Muted, fontSize = 11.sp)
+                            Slider(value = surfaceSaturation, onValueChange = { surfaceSaturation = it; uiPrefs.edit().putFloat("surface_sat", it).apply() }, valueRange = 0f..1f)
+                            Text("Brightness", color = Muted, fontSize = 11.sp)
+                            Slider(value = surfaceBrightness, onValueChange = { surfaceBrightness = it; uiPrefs.edit().putFloat("surface_bright", it).apply() }, valueRange = 0.04f..0.4f)
+                        }
+                    }
+                    Text("Both colors are continuously adjustable, not limited to preset swatches.", color = Muted, fontSize = 12.sp)
+                }
+                else -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Friends & chat settings", color = Color.White, fontWeight = FontWeight.Bold)
+                    Surface(color = Panel, shape = RoundedCornerShape(14.dp)) {
+                        Column(Modifier.padding(14.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) { Text("Private profile", color = Color.White); Text("Limit profile visibility to accepted friends.", color = Muted, fontSize = 11.sp) }
+                                Switch(checked = privateProfile, onCheckedChange = { privateProfile = it; uiPrefs.edit().putBoolean("private_profile", it).apply() })
+                            }
+                            Divider(color = Color(0xFF3B3347))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) { Text("Friend request alerts", color = Color.White); Text("Show alerts for new invitations.", color = Muted, fontSize = 11.sp) }
+                                Switch(checked = friendRequestAlerts, onCheckedChange = { friendRequestAlerts = it; uiPrefs.edit().putBoolean("friend_alerts", it).apply() })
+                            }
+                            Divider(color = Color(0xFF3B3347))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) { Text("Load chat media automatically", color = Color.White); Text("Use less data by keeping this off.", color = Muted, fontSize = 11.sp) }
+                                Switch(checked = chatMediaAutoLoad, onCheckedChange = { chatMediaAutoLoad = it; uiPrefs.edit().putBoolean("chat_media_auto", it).apply() })
+                            }
+                        }
+                    }
+                    Text("These preferences are stored on this phone. They do not yet change server-side friend visibility or media-fetch rules.", color = Muted, fontSize = 11.sp)
+                }
+            }
+        }
+    } else if (!fullPlayer && tab == "Profile") {
+        Column(Modifier.fillMaxSize().background(Ink).padding(22.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Profile settings", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                IconButton(onClick = { onTab("Home") }) { Icon(Icons.Default.Close, "Close profile", tint = Muted) }
+            }
+            LocalArtwork(profileImageUri, Modifier.size(108.dp).clip(CircleShape).align(Alignment.CenterHorizontally), Icons.Default.Person)
+            Button(onClick = onPickProfilePhoto, modifier = Modifier.align(Alignment.CenterHorizontally)) { Icon(Icons.Default.AddAPhoto, null); Spacer(Modifier.width(8.dp)); Text("Change profile picture") }
+            Surface(color = Panel, shape = RoundedCornerShape(16.dp)) {
+                Column(Modifier.padding(16.dp)) {
+                    Text("Account", color = Color.White, fontWeight = FontWeight.SemiBold)
+                    Text(if (cloudEmail.isBlank()) "Guest mode" else cloudEmail, color = Muted, fontSize = 13.sp)
+                    TextButton(onClick = { showCloudDialog = true }) { Text("Profile and account settings") }
+                }
+            }
+            TextButton(onClick = { onTab("Settings") }) { Icon(Icons.Default.Settings, null); Text("More settings") }
+        }
+    } else if (!fullPlayer && tab == "Social") {
         SoniclySocialCenter(cloudToken, cloudEmail, { onTab("Home") }, { showCloudDialog = true })
     } else {
     Column(Modifier.fillMaxSize().background(Ink)) {
         if (fullPlayer) {
-            FullPlayer(title, artist, playing, onToggle, onPrevious, onNext, onClosePlayer, position, duration, onSeek, shuffleEnabled, onShuffle, onRepeat, repeatMode, eqAvailable, onEqBand, onBass, onReverb, chapters, onAddChapter, onSeekChapter, cloudToken, trackId)
+            FullPlayer(title, artist, playing, onToggle, onPrevious, onNext, onClosePlayer, position, duration, onSeek, shuffleEnabled, onShuffle, onRepeat, repeatMode, eqAvailable, onEqBand, onBass, onReverb, chapters, onAddChapter, onSeekChapter, cloudToken, trackId, trackArtworks[trackId])
         } else {
             Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color(0xFF38254D), Ink))).padding(start = 22.dp, end = 22.dp, top = 20.dp, bottom = 16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -524,6 +760,9 @@ private fun SoniclyApp(
                     Column(Modifier.weight(1f)) {
                         Text("SONICLY", color = Purple, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 3.sp)
                         Text("Music that moves with you", color = Color(0xFFE7DDF4), fontSize = 12.sp)
+                    }
+                    IconButton(onClick = { onTab("Profile") }) {
+                        LocalArtwork(profileImageUri, Modifier.size(38.dp).clip(CircleShape), Icons.Default.Person)
                     }
                     IconButton(onClick = { showCloudDialog = true }) { Icon(Icons.Default.Cloud, "Sonicly Cloud", tint = Purple) }
                     IconButton(onClick = onScan) { Icon(Icons.Default.Refresh, "Rescan", tint = Color.White) }
@@ -588,7 +827,7 @@ private fun SoniclyApp(
                 }
                 LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     items(shown, key = { it.id }) { track ->
-                        TrackRow(track, tab, favorites.contains(track.id), selectionMode, selectedTrackIds.contains(track.id),
+                        TrackRow(track, tab, trackArtworks[track.id], favorites.contains(track.id), selectionMode, selectedTrackIds.contains(track.id),
                             { if (selectionMode) { selectedTrackIds = if (track.id in selectedTrackIds) selectedTrackIds - track.id else selectedTrackIds + track.id } else onPlayChosen(shown, track) },
                             { if (favorites.contains(track.id)) onUnfavorite(track) else onFavorite(track) },
                             { addDialogTrack = track },
@@ -602,7 +841,7 @@ private fun SoniclyApp(
             }
             if (true) {
                 NavigationBar(containerColor = Color(0xFF17131E), contentColor = Purple) {
-                    listOf("Home" to Icons.Default.Home, "Playlists" to Icons.Default.QueueMusic, "Favorites" to Icons.Default.Favorite, "Recently" to Icons.Default.History, "Queue" to Icons.Default.PlaylistPlay, "Social" to Icons.Default.People).forEach { (name, icon) ->
+                    listOf("Home" to Icons.Default.Home, "Playlists" to Icons.Default.QueueMusic, "Favorites" to Icons.Default.Favorite, "Recently" to Icons.Default.History, "Queue" to Icons.Default.PlaylistPlay, "Social" to Icons.Default.People, "Settings" to Icons.Default.Settings).forEach { (name, icon) ->
                         NavigationBarItem(selected = tab == name, onClick = { onTab(name); onSelectedPlaylist(null) }, icon = { Icon(icon, null) }, label = { Text(name) })
                     }
                 }
@@ -611,7 +850,7 @@ private fun SoniclyApp(
         if (!fullPlayer) {
             Surface(color = Color(0xFF282132), tonalElevation = 7.dp) {
                 Row(Modifier.fillMaxWidth().clickable { onOpenPlayer() }.navigationBarsPadding().padding(horizontal = 15.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(43.dp).clip(RoundedCornerShape(11.dp)).background(Brush.linearGradient(listOf(Color(0xFF8A65B9), Color(0xFF34263F)))), contentAlignment = Alignment.Center) { Icon(Icons.Default.Album, null, tint = Color.White) }
+                    LocalArtwork(trackArtworks[trackId], Modifier.size(43.dp).clip(RoundedCornerShape(11.dp)), Icons.Default.Album)
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
                         Text(title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -625,15 +864,58 @@ private fun SoniclyApp(
         }
     }
     }
+    }
+    }
+}
+
+@Composable
+private fun LocalArtwork(uri: String?, modifier: Modifier, fallbackIcon: androidx.compose.ui.graphics.vector.ImageVector) {
+    val context = LocalContext.current
+    val artwork = remember(uri) {
+        try {
+            uri?.let { saved -> context.contentResolver.openInputStream(android.net.Uri.parse(saved))?.use { BitmapFactory.decodeStream(it)?.asImageBitmap() } }
+        } catch (_: Exception) { null }
+    }
+    if (artwork != null) {
+        Image(bitmap = artwork, contentDescription = "Artwork", modifier = modifier, contentScale = ContentScale.Crop)
+    } else {
+        Box(modifier.background(Brush.linearGradient(listOf(Color(0xFF7556A7), Color(0xFF30283D)))), contentAlignment = Alignment.Center) {
+            Icon(fallbackIcon, null, tint = Color.White, modifier = Modifier.size(24.dp))
+        }
+    }
+}
+
+private suspend fun translateLyricsText(source: String, targetLanguage: String): String = withContext(Dispatchers.IO) {
+    val target = targetLanguage.trim().lowercase().take(8)
+    require(target.matches(Regex("[a-z]{2,3}(-[a-z]{2})?"))) { "Enter a language code such as en, el or ur." }
+    require(source.isNotBlank()) { "Add lyrics before translating." }
+    val encodedText = java.net.URLEncoder.encode(source.take(5000), "UTF-8")
+    val encodedTarget = java.net.URLEncoder.encode(target, "UTF-8")
+    val connection = (java.net.URL("https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=$encodedTarget&dt=t&q=$encodedText").openConnection() as java.net.HttpURLConnection).apply {
+        requestMethod = "GET"
+        connectTimeout = 15000
+        readTimeout = 25000
+        setRequestProperty("User-Agent", "Sonicly-Android")
+    }
+    try {
+        val code = connection.responseCode
+        val response = (if (code in 200..299) connection.inputStream else connection.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
+        if (code !in 200..299) throw IllegalStateException("Translation service returned $code.")
+        val segments = org.json.JSONArray(response).optJSONArray(0) ?: throw IllegalStateException("Translation response was not readable.")
+        buildString {
+            for (i in 0 until segments.length()) {
+                val segment = segments.optJSONArray(i)
+                if (segment != null) append(segment.optString(0))
+            }
+        }.ifBlank { throw IllegalStateException("No translated text was returned.") }
+    } finally { connection.disconnect() }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun TrackRow(track: MusicTrack, tab: String, favorite: Boolean, selectionMode: Boolean, selected: Boolean, onPlay: () -> Unit, onFavorite: () -> Unit, onAdd: () -> Unit, onLongPress: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp)).background(Panel).combinedClickable(onClick = onPlay, onLongClick = onLongPress).padding(11.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(47.dp).clip(RoundedCornerShape(12.dp)).background(Brush.linearGradient(listOf(Color(0xFF7556A7), Color(0xFF30283D)))), contentAlignment = Alignment.Center) {
-            Icon(if (tab == "Albums") Icons.Default.Album else if (tab == "Artists") Icons.Default.Person else Icons.Default.MusicNote, null, tint = Color.White)
-        }
+private fun TrackRow(track: MusicTrack, tab: String, artworkUri: String?, favorite: Boolean, selectionMode: Boolean, selected: Boolean, onPlay: () -> Unit, onFavorite: () -> Unit, onAdd: () -> Unit, onLongPress: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp)).background(Panel).combinedClickable(onClick = onPlay, onLongClick = onLongPress).padding(9.dp), verticalAlignment = Alignment.CenterVertically) {
+        LocalArtwork(artworkUri, Modifier.size(46.dp).clip(RoundedCornerShape(11.dp)), if (tab == "Albums") Icons.Default.Album else if (tab == "Artists") Icons.Default.Person else Icons.Default.MusicNote)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(if (tab == "Albums") track.album else if (tab == "Artists") track.artist else track.title, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -649,12 +931,22 @@ private fun TrackRow(track: MusicTrack, tab: String, favorite: Boolean, selectio
 }
 
 @Composable
-private fun FullPlayer(title: String, artist: String, playing: Boolean, onToggle: () -> Unit, onPrevious: () -> Unit, onNext: () -> Unit, onClose: () -> Unit, position: Long, duration: Long, onSeek: (Long) -> Unit, shuffleEnabled: Boolean, onShuffle: () -> Unit, onRepeat: () -> Unit, repeatMode: Int, eqAvailable: Boolean, onEqBand: (Int, Int) -> Unit, onBass: (Int) -> Unit, onReverb: (Short) -> Unit, chapters: List<MusicChapter>, onAddChapter: (String) -> Unit, onSeekChapter: (Long) -> Unit, cloudToken: String, trackId: Long) {
+private fun FullPlayer(title: String, artist: String, playing: Boolean, onToggle: () -> Unit, onPrevious: () -> Unit, onNext: () -> Unit, onClose: () -> Unit, position: Long, duration: Long, onSeek: (Long) -> Unit, shuffleEnabled: Boolean, onShuffle: () -> Unit, onRepeat: () -> Unit, repeatMode: Int, eqAvailable: Boolean, onEqBand: (Int, Int) -> Unit, onBass: (Int) -> Unit, onReverb: (Short) -> Unit, chapters: List<MusicChapter>, onAddChapter: (String) -> Unit, onSeekChapter: (Long) -> Unit, cloudToken: String, trackId: Long, artworkUri: String?) {
     var showEffects by remember { mutableStateOf(false) }
     var showLyrics by remember { mutableStateOf(false) }
     var lyricsText by remember { mutableStateOf("") }
+    var translatedLyrics by remember { mutableStateOf("") }
+    var translationLanguage by remember { mutableStateOf("en") }
+    var translationBusy by remember { mutableStateOf(false) }
     var lyricsStatus by remember { mutableStateOf("Lyrics stay on this device until you sync them.") }
     val playerScope = rememberCoroutineScope()
+    val lyricsContext = LocalContext.current
+    LaunchedEffect(showLyrics, trackId) {
+        if (showLyrics && trackId > 0L) {
+            translatedLyrics = lyricsContext.getSharedPreferences("sonicly_translations", Context.MODE_PRIVATE)
+                .getString("track_$trackId", "") ?: ""
+        }
+    }
     LaunchedEffect(showLyrics, cloudToken, trackId) {
         if (showLyrics && cloudToken.isNotBlank() && trackId > 0L) {
             lyricsStatus = "Loading synced lyrics…"
@@ -664,9 +956,36 @@ private fun FullPlayer(title: String, artist: String, playing: Boolean, onToggle
     }
     if (showLyrics) AlertDialog(onDismissRequest = { showLyrics = false }, title = { Text("Track lyrics") },
         text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(value = lyricsText, onValueChange = { lyricsText = it }, modifier = Modifier.fillMaxWidth().heightIn(min = 180.dp, max = 360.dp), label = { Text("Paste or edit lyrics") })
+            OutlinedTextField(value = lyricsText, onValueChange = { lyricsText = it }, modifier = Modifier.fillMaxWidth().heightIn(min = 130.dp, max = 240.dp), label = { Text("Original lyrics · editable") })
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(value = translationLanguage, onValueChange = { translationLanguage = it.take(8) }, modifier = Modifier.weight(1f), singleLine = true, label = { Text("Target language code") }, placeholder = { Text("en, el, ur, es…") })
+                Spacer(Modifier.width(8.dp))
+                Button(enabled = lyricsText.isNotBlank() && !translationBusy, onClick = {
+                    playerScope.launch {
+                        translationBusy = true
+                        lyricsStatus = "Translating lyrics online…"
+                        try {
+                            translatedLyrics = translateLyricsText(lyricsText, translationLanguage)
+                            lyricsContext.getSharedPreferences("sonicly_translations", Context.MODE_PRIVATE).edit()
+                                .putString("track_$trackId", translatedLyrics).apply()
+                            lyricsStatus = "Translation ready. You can edit it below."
+                        } catch (e: Exception) { lyricsStatus = e.message ?: "Translation failed. Check your internet connection and language code." }
+                        finally { translationBusy = false }
+                    }
+                }) { Text(if (translationBusy) "…" else "Translate") }
+            }
+            OutlinedTextField(value = translatedLyrics, onValueChange = { translatedLyrics = it }, modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 220.dp), label = { Text("Translated lyrics · fully editable") })
+            Row {
+                TextButton(onClick = {
+                    lyricsContext.getSharedPreferences("sonicly_translations", Context.MODE_PRIVATE).edit()
+                        .putString("track_$trackId", translatedLyrics).apply()
+                    lyricsStatus = "Your edited translation was saved on this phone."
+                }) { Text("Save translation") }
+                TextButton(onClick = { translatedLyrics = "" }) { Text("Clear translation") }
+            }
             Text(lyricsStatus, color = Purple, fontSize = 12.sp)
-            if (cloudToken.isBlank()) Text("Sign in to Sonicly Cloud to sync lyrics between devices.", color = Muted, fontSize = 12.sp)
+            Text("Translation requires internet. Use language codes such as en, el, ur, es, fr or ar. Original lyrics are kept separately.", color = Muted, fontSize = 11.sp)
+            if (cloudToken.isBlank()) Text("Sign in to Sonicly Cloud to sync original lyrics between devices.", color = Muted, fontSize = 12.sp)
         } }, confirmButton = { Row {
             TextButton(enabled = cloudToken.isNotBlank() && trackId > 0L, onClick = {
                 playerScope.launch {
@@ -739,9 +1058,7 @@ private fun FullPlayer(title: String, artist: String, playing: Boolean, onToggle
             IconButton(onClick = { showEffects = true }) { Icon(Icons.Default.GraphicEq, "Audio laboratory", tint = Purple) }
         }
         Spacer(Modifier.weight(1f))
-        Box(Modifier.fillMaxWidth().aspectRatio(1f).padding(18.dp).clip(RoundedCornerShape(30.dp)).background(Brush.linearGradient(listOf(Color(0xFF8C69B6), Color(0xFF33263F)))), contentAlignment = Alignment.Center) {
-            Icon(Icons.Default.GraphicEq, null, tint = Color(0xFFE9DDFB), modifier = Modifier.size(130.dp))
-        }
+        LocalArtwork(artworkUri, Modifier.fillMaxWidth().aspectRatio(1f).padding(18.dp).clip(RoundedCornerShape(30.dp)), Icons.Default.GraphicEq)
         Spacer(Modifier.height(30.dp))
         Text(title, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(artist, color = Muted, fontSize = 15.sp)
