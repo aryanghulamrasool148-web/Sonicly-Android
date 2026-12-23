@@ -13,6 +13,11 @@ import android.os.Bundle
 import android.media.audiofx.Equalizer
 import android.media.audiofx.BassBoost
 import android.media.audiofx.PresetReverb
+import android.media.audiofx.Virtualizer
+import android.content.Intent
+import android.util.Base64
+import android.widget.Toast
+import java.io.File
 import android.provider.MediaStore
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -30,6 +35,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -41,6 +50,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -87,6 +99,8 @@ class MainActivity : ComponentActivity() {
     private var profileImageUri by mutableStateOf<String?>(null)
     private var pendingArtworkTrackId = 0L
     private var currentChapters by mutableStateOf<List<MusicChapter>>(emptyList())
+    private var pendingExportPlaylist: String? = null
+    private var pendingPlaylistImportIntent: Intent? = null
     private var playing by mutableStateOf(false)
     private var query by mutableStateOf("")
     private var tab by mutableStateOf("Home")
@@ -102,6 +116,7 @@ class MainActivity : ComponentActivity() {
     private var eq by mutableStateOf<Equalizer?>(null)
     private var bass by mutableStateOf<BassBoost?>(null)
     private var reverb by mutableStateOf<PresetReverb?>(null)
+    private var virtualizer by mutableStateOf<Virtualizer?>(null)
     private var eqAvailable by mutableStateOf(false)
     private var playbackPosition by mutableStateOf(0L)
     private var playbackDuration by mutableStateOf(0L)
@@ -119,6 +134,39 @@ class MainActivity : ComponentActivity() {
         EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
         EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
     )
+
+    private val exportDocumentLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        val onlyPlaylist = pendingExportPlaylist
+        if (uri != null) {
+            val tracksSnapshot = tracks.toList()
+            val playlistsSnapshot = playlists.mapValues { it.value.toList() }
+            val artistsSnapshot = trackArtists.toMap()
+            val artworksSnapshot = trackArtworks.toMap()
+            val favoritesSnapshot = favorites.toSet()
+            val recentSnapshot = recentlyPlayed.toList()
+            lifecycleScope.launch {
+                try {
+                    val packageJson = withContext(Dispatchers.IO) {
+                        buildPlaylistBackup(onlyPlaylist, tracksSnapshot, playlistsSnapshot, artistsSnapshot, artworksSnapshot, favoritesSnapshot, recentSnapshot)
+                    }
+                    withContext(Dispatchers.IO) {
+                        val output = contentResolver.openOutputStream(uri, "wt")
+                            ?: throw IllegalStateException("Could not open the selected backup location.")
+                        output.use { it.write(packageJson.toByteArray(Charsets.UTF_8)) }
+                    }
+                    Toast.makeText(this@MainActivity, "Sonicly backup saved. Choose a friend or app to share the file.", Toast.LENGTH_LONG).show()
+                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "application/json"
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    startActivity(Intent.createChooser(shareIntent, "Share Sonicly backup"))
+                } catch (e: Exception) {
+                    Toast.makeText(this@MainActivity, e.message ?: "Could not create the Sonicly backup.", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
 
     private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { if (it) scanMusic() }
     private val imagePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -235,7 +283,7 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(colorScheme = darkColorScheme(background = Ink, surface = Panel, primary = Purple, onBackground = Color.White, onSurface = Color.White)) {
                 SoniclyApp(
                     tracks, query, { query = it }, tab, { tab = it }, selectedPlaylist, { selectedPlaylist = it },
-                    currentTitle, currentArtist, playing, currentTrackId, currentChapters, { addChapter(it) }, { controller?.seekTo(it) }, favorites, playlists, recentlyPlayed, queueIds, showFullPlayer,
+                    currentTitle, currentArtist, playing, currentTrackId, currentChapters, { name, timeMs -> addChapter(name, timeMs) }, { controller?.seekTo(it) }, favorites, playlists, recentlyPlayed, queueIds, showFullPlayer,
                     { playTrack(it) }, { togglePlayback() }, { controller?.seekToPreviousMediaItem() },
                     { controller?.seekToNextMediaItem() }, { scanMusic() }, { showFullPlayer = true },
                     { showFullPlayer = false }, { showCreatePlaylist = true }, { favorites = favorites + it.id; saveCollections() },
@@ -244,7 +292,7 @@ class MainActivity : ComponentActivity() {
                     { name -> deletePlaylist(name) }, { name -> sharePlaylist(name) }, { queue, track -> playTrack(track, queue) },
                     playbackPosition, playbackDuration, { position -> controller?.seekTo(position) },
                     shuffleEnabled, { controller?.shuffleModeEnabled = !shuffleEnabled }, { controller?.repeatMode = when (repeatMode) { Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL; Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE; else -> Player.REPEAT_MODE_OFF } }, repeatMode,
-                    eqAvailable, { band, level -> applyEqualizer(band, level) }, { strength -> applyBass(strength) }, { preset -> applyReverb(preset) },
+                    eqAvailable, { band, level -> applyEqualizer(band, level) }, { strength -> applyBass(strength) }, { preset -> applyReverb(preset) }, { strength -> applyVirtualizer(strength) },
                     cloudEmail, cloudToken, cloudMessage, cloudBusy,
                     { email, password, create -> authenticateCloud(email, password, create) },
                     { uploadCloudBackup() }, { restoreCloudBackup() }, { logoutCloud() },
@@ -253,6 +301,13 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+        handlePlaylistImportIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handlePlaylistImportIntent(intent)
     }
 
     private fun authenticateCloud(email: String, password: String, create: Boolean) {
@@ -335,27 +390,221 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun sharePlaylist(name: String) {
-        if (cloudToken.isBlank()) { cloudMessage = "Sign in to Sonicly Cloud before sharing playlists."; return }
-        val ids = playlists[name] ?: emptyList()
-        val metadata = JSONArray()
-        ids.forEach { id ->
-            val track = tracks.firstOrNull { it.id == id } ?: return@forEach
-            metadata.put(JSONObject().put("id", track.id.toString()).put("title", track.title).put("artist", track.artist).put("album", track.album))
+        val onlyPlaylist = name.takeIf { it != "*" }
+        pendingExportPlaylist = onlyPlaylist
+        val safeName = (onlyPlaylist ?: "Sonicly-Library")
+            .replace(Regex("[^A-Za-z0-9._-]+"), "-").trim('-').ifBlank { "Sonicly-Library" }
+        exportDocumentLauncher.launch(safeName + ".sonicly")
+    }
+
+    private fun buildPlaylistBackup(
+        onlyPlaylist: String?,
+        trackSnapshot: List<MusicTrack>,
+        playlistsSnapshot: Map<String, List<Long>>,
+        artistsSnapshot: Map<Long, String>,
+        artworksSnapshot: Map<Long, String>,
+        favoritesSnapshot: Set<Long>,
+        recentSnapshot: List<Long>
+    ): String {
+        val chapterPrefs = getSharedPreferences("sonicly_chapters", MODE_PRIVATE)
+        fun artworkBase64(trackId: Long): String? {
+            val savedUri = artworksSnapshot[trackId] ?: return null
+            return try {
+                val bitmap = contentResolver.openInputStream(android.net.Uri.parse(savedUri))
+                    ?.use { BitmapFactory.decodeStream(it) } ?: return null
+                val maxSide = 640
+                val scale = minOf(1f, maxSide.toFloat() / maxOf(bitmap.width, bitmap.height).toFloat())
+                val scaled = if (scale < 1f) Bitmap.createScaledBitmap(
+                    bitmap, (bitmap.width * scale).toInt().coerceAtLeast(1),
+                    (bitmap.height * scale).toInt().coerceAtLeast(1), true
+                ) else bitmap
+                val bytes = ByteArrayOutputStream().use { output ->
+                    scaled.compress(Bitmap.CompressFormat.JPEG, 86, output)
+                    output.toByteArray()
+                }
+                if (scaled !== bitmap) scaled.recycle()
+                bitmap.recycle()
+                Base64.encodeToString(bytes, Base64.NO_WRAP)
+            } catch (_: Exception) { null }
         }
-        cloudBusy = true
-        cloudMessage = "Syncing playlist and creating an invite…"
+        fun trackJson(trackId: Long): JSONObject? {
+            val track = trackSnapshot.firstOrNull { it.id == trackId } ?: return null
+            val displayArtist = artistsSnapshot[trackId]?.takeIf { it.isNotBlank() } ?: track.artist
+            val chaptersRaw = chapterPrefs.getString("track_" + trackId, "[]") ?: "[]"
+            val chapters = try { JSONArray(chaptersRaw) } catch (_: Exception) { JSONArray() }
+            val result = JSONObject()
+                .put("title", track.title)
+                .put("artist", displayArtist)
+                .put("album", track.album)
+                .put("chapters", chapters)
+            artworkBase64(trackId)?.let { result.put("artwork_base64", it) }
+            return result
+        }
+        val playlistNames = if (onlyPlaylist == null) playlistsSnapshot.keys.toList()
+            else listOf(onlyPlaylist).filter { playlistsSnapshot.containsKey(it) }
+        val playlistArray = JSONArray()
+        playlistNames.forEach { playlistName ->
+            val songArray = JSONArray()
+            var coverArt: String? = null
+            (playlistsSnapshot[playlistName] ?: emptyList()).forEach { id ->
+                val song = trackJson(id) ?: return@forEach
+                if (coverArt == null) coverArt = song.optString("artwork_base64").takeIf { it.isNotBlank() }
+                songArray.put(song)
+            }
+            val playlistObject = JSONObject().put("name", playlistName).put("tracks", songArray)
+            coverArt?.let { playlistObject.put("cover_artwork_base64", it) }
+            playlistArray.put(playlistObject)
+        }
+        val favoritesArray = JSONArray()
+        favoritesSnapshot.forEach { id -> trackJson(id)?.let { favoritesArray.put(it) } }
+        val recentArray = JSONArray()
+        recentSnapshot.forEach { id -> trackJson(id)?.let { recentArray.put(it) } }
+        return JSONObject()
+            .put("format", "sonicly.library.v1")
+            .put("app", "Sonicly 3.0")
+            .put("exported_at", System.currentTimeMillis())
+            .put("playlists", playlistArray)
+            .put("favorites", favoritesArray)
+            .put("recently_played", recentArray)
+            .toString(2)
+    }
+
+    private fun handlePlaylistImportIntent(incoming: Intent?) {
+        if (incoming == null) return
+        val uri = when (incoming.action) {
+            Intent.ACTION_VIEW -> incoming.data
+            Intent.ACTION_SEND -> {
+                @Suppress("DEPRECATION")
+                (incoming.getParcelableExtra<android.net.Uri>(Intent.EXTRA_STREAM) ?: incoming.clipData?.getItemAt(0)?.uri)
+            }
+            else -> null
+        } ?: return
+        val audioPermission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO
+            else Manifest.permission.READ_EXTERNAL_STORAGE
+        if (tracks.isEmpty() && ContextCompat.checkSelfPermission(this, audioPermission) != PackageManager.PERMISSION_GRANTED) {
+            pendingPlaylistImportIntent = incoming
+            Toast.makeText(this, "Allow music access so Sonicly can match the playlist to songs on this phone.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val trackSnapshot = tracks.toList()
+        val artistSnapshot = trackArtists.toMap()
+        val startingPlaylists = playlists.toMap()
+        val startingArtists = trackArtists.toMap()
+        val startingArtworks = trackArtworks.toMap()
+        val startingFavorites = favorites.toSet()
         lifecycleScope.launch {
             try {
-                val prefs = getSharedPreferences("sonicly_cloud_playlists", MODE_PRIVATE)
-                val existingId = prefs.getString(name, null)
-                val cloudId = SoniclySocial.syncCloudPlaylist(cloudToken, name, metadata, existingId)
-                prefs.edit().putString(name, cloudId).apply()
-                val code = SoniclySocial.createPlaylistInvite(cloudToken, cloudId)
-                cloudMessage = "Playlist synced. Share this invite code: " + code
-            } catch (e: Exception) { cloudMessage = e.message ?: "Playlist sync failed." }
-            finally { cloudBusy = false }
+                val raw = withContext(Dispatchers.IO) {
+                    contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                        ?: throw IllegalStateException("Sonicly could not read this backup file.")
+                }
+                val payload = JSONObject(raw)
+                require(payload.optString("format") == "sonicly.library.v1") {
+                    "This file is not a supported Sonicly playlist backup."
+                }
+                val restoredPlaylists = startingPlaylists.toMutableMap()
+                val restoredArtists = startingArtists.toMutableMap()
+                val restoredArtworks = startingArtworks.toMutableMap()
+                val restoredFavorites = startingFavorites.toMutableSet()
+                val importedNames = mutableListOf<String>()
+                var missingTracks = 0
+                var matchedTracks = 0
+                var artworkIndex = 0
+                val artworkFolder = File(filesDir, "playlist_import_artwork").apply { mkdirs() }
+                val chapterPrefs = getSharedPreferences("sonicly_chapters", MODE_PRIVATE)
+
+                fun findLocalTrack(item: JSONObject): MusicTrack? {
+                    val wantedTitle = item.optString("title").trim()
+                    val wantedArtist = item.optString("artist").trim()
+                    val wantedAlbum = item.optString("album").trim()
+                    if (wantedTitle.isBlank()) return null
+                    return trackSnapshot.firstOrNull { track ->
+                        track.title.trim().equals(wantedTitle, true) &&
+                            (artistSnapshot[track.id] ?: track.artist).trim().equals(wantedArtist, true) &&
+                            (wantedAlbum.isBlank() || track.album.trim().equals(wantedAlbum, true))
+                    } ?: trackSnapshot.firstOrNull { track ->
+                        track.title.trim().equals(wantedTitle, true) &&
+                            (wantedAlbum.isBlank() || track.album.trim().equals(wantedAlbum, true))
+                    }
+                }
+                fun restoreTrack(item: JSONObject): Long? {
+                    val local = findLocalTrack(item)
+                    if (local == null) { missingTracks++; return null }
+                    matchedTracks++
+                    val importedArtist = item.optString("artist").trim()
+                    if (importedArtist.isNotBlank()) restoredArtists[local.id] = importedArtist
+                    val encodedArtwork = item.optString("artwork_base64")
+                    if (encodedArtwork.isNotBlank() && encodedArtwork.length <= 5_000_000) {
+                        try {
+                            val bytes = Base64.decode(encodedArtwork, Base64.DEFAULT)
+                            val file = File(artworkFolder, "track_" + local.id + "_" + artworkIndex++ + ".jpg")
+                            file.writeBytes(bytes)
+                            restoredArtworks[local.id] = android.net.Uri.fromFile(file).toString()
+                        } catch (_: Exception) { }
+                    }
+                    val chapters = item.optJSONArray("chapters")
+                    if (chapters != null) {
+                        val safeChapters = JSONArray()
+                        for (index in 0 until chapters.length()) {
+                            val chapter = chapters.optJSONObject(index) ?: continue
+                            val chapterTitle = chapter.optString("title").trim().take(80)
+                            val markerPosition = chapter.optLong("position_ms", -1L)
+                            if (chapterTitle.isNotBlank() && markerPosition >= 0L) {
+                                safeChapters.put(JSONObject().put("title", chapterTitle).put("position_ms", markerPosition))
+                            }
+                        }
+                        chapterPrefs.edit().putString("track_" + local.id, safeChapters.toString()).apply()
+                    }
+                    return local.id
+                }
+                val playlistArray = payload.optJSONArray("playlists") ?: JSONArray()
+                for (index in 0 until playlistArray.length()) {
+                    val playlistObject = playlistArray.optJSONObject(index) ?: continue
+                    val baseName = playlistObject.optString("name").trim().take(80).ifBlank { "Imported playlist" }
+                    var safeName = baseName
+                    var suffix = 2
+                    while (restoredPlaylists.containsKey(safeName)) {
+                        safeName = baseName + " (" + suffix + ")"
+                        suffix++
+                    }
+                    val ids = mutableListOf<Long>()
+                    val songs = playlistObject.optJSONArray("tracks") ?: JSONArray()
+                    for (songIndex in 0 until songs.length()) {
+                        val song = songs.optJSONObject(songIndex) ?: continue
+                        restoreTrack(song)?.let { ids.add(it) }
+                    }
+                    restoredPlaylists[safeName] = ids.distinct()
+                    importedNames.add(safeName)
+                }
+                val favoriteArray = payload.optJSONArray("favorites") ?: JSONArray()
+                for (index in 0 until favoriteArray.length()) {
+                    val item = favoriteArray.optJSONObject(index) ?: continue
+                    findLocalTrack(item)?.let { restoredFavorites.add(it.id) }
+                }
+                withContext(Dispatchers.Main) {
+                    playlists = restoredPlaylists
+                    trackArtists = restoredArtists
+                    trackArtworks = restoredArtworks
+                    favorites = restoredFavorites
+                    saveCollections()
+                    saveArtworkMap()
+                    if (importedNames.isNotEmpty()) {
+                        selectedPlaylist = importedNames.first()
+                        tab = "Playlists"
+                    }
+                    val message = "Imported " + importedNames.size + " playlist(s), matched " + matchedTracks +
+                        " songs. " + missingTracks + " song entries were not found in this phone's music library."
+                    Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show()
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(this@MainActivity, e.message ?: "Could not import this Sonicly backup.", Toast.LENGTH_LONG).show()
+                }
+            }
         }
     }
+
+
     private fun loadCollections() {
         val prefs = getSharedPreferences("sonicly_library", MODE_PRIVATE)
         favorites = prefs.getString("favorites", "")!!.split(",").filter { it.isNotBlank() }.mapNotNull { it.toLongOrNull() }.toSet()
@@ -424,11 +673,12 @@ class MainActivity : ComponentActivity() {
         } catch (_: Exception) { emptyList() }
     }
 
-    private fun addChapter(title: String) {
+    private fun addChapter(title: String, requestedPositionMs: Long) {
         val clean = title.trim().take(80)
         val id = currentTrackId
-        if (clean.isBlank() || id <= 0L) return
-        val position = controller?.currentPosition?.coerceAtLeast(0L) ?: 0L
+        if (clean.isBlank() || id <= 0L || requestedPositionMs < 0L) return
+        val trackDuration = controller?.duration?.takeIf { it > 0L } ?: Long.MAX_VALUE
+        val position = requestedPositionMs.coerceAtMost(trackDuration)
         currentChapters = (currentChapters + MusicChapter(clean, position)).sortedBy { it.positionMs }
         val array = JSONArray()
         currentChapters.forEach { array.put(JSONObject().put("title", it.title).put("position_ms", it.positionMs)) }
@@ -509,7 +759,7 @@ class MainActivity : ComponentActivity() {
 
     private fun attachAudioEffects(sessionId: Int) {
         try {
-            eq?.release(); bass?.release(); reverb?.release()
+            eq?.release(); bass?.release(); reverb?.release(); virtualizer?.release()
             eq = Equalizer(0, sessionId).apply {
                 val prefs = getSharedPreferences("sonicly_audio", MODE_PRIVATE)
                 for (band in 0 until numberOfBands.toInt()) {
@@ -521,6 +771,12 @@ class MainActivity : ComponentActivity() {
             }
             bass = BassBoost(0, sessionId).apply { setStrength(getSharedPreferences("sonicly_audio", MODE_PRIVATE).getInt("bass", 0).coerceIn(0, 1000).toShort()); enabled = true }
             reverb = PresetReverb(0, sessionId).apply { preset = getSharedPreferences("sonicly_audio", MODE_PRIVATE).getInt("reverb", 0).toShort().coerceIn(0, 6); enabled = true }
+            virtualizer = try {
+                Virtualizer(0, sessionId).apply {
+                    setStrength(getSharedPreferences("sonicly_audio", MODE_PRIVATE).getInt("virtualizer", 0).coerceIn(0, 1000).toShort())
+                    enabled = true
+                }
+            } catch (_: Exception) { null }
             eqAvailable = true
         } catch (_: Exception) { eqAvailable = false }
     }
@@ -545,6 +801,14 @@ class MainActivity : ComponentActivity() {
         try { val safe = preset.toInt().coerceIn(0, 6).toShort(); reverb?.preset = safe; getSharedPreferences("sonicly_audio", MODE_PRIVATE).edit().putInt("reverb", safe.toInt()).apply() } catch (_: Exception) { }
     }
 
+    private fun applyVirtualizer(strength: Int) {
+        try {
+            val safe = strength.coerceIn(0, 1000)
+            virtualizer?.setStrength(safe.toShort())
+            getSharedPreferences("sonicly_audio", MODE_PRIVATE).edit().putInt("virtualizer", safe).apply()
+        } catch (_: Exception) { }
+    }
+
     private fun scanMusic() {
         val found = mutableListOf<MusicTrack>()
         val collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
@@ -563,6 +827,10 @@ class MainActivity : ComponentActivity() {
             }
         } catch (_: SecurityException) { }
         tracks = found
+        pendingPlaylistImportIntent?.let { queuedIntent ->
+            pendingPlaylistImportIntent = null
+            handlePlaylistImportIntent(queuedIntent)
+        }
     }
 
     private fun playTrack(track: MusicTrack, queueTracks: List<MusicTrack> = tracks) {
@@ -587,7 +855,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         controllerFuture?.let { MediaController.releaseFuture(it) }
         controller = null
-        try { eq?.release(); bass?.release(); reverb?.release() } catch (_: Exception) { }
+        try { eq?.release(); bass?.release(); reverb?.release(); virtualizer?.release() } catch (_: Exception) { }
         super.onDestroy()
     }
 }
@@ -597,14 +865,14 @@ class MainActivity : ComponentActivity() {
 private fun SoniclyApp(
     tracks: List<MusicTrack>, query: String, onQuery: (String) -> Unit, tab: String, onTab: (String) -> Unit,
     selectedPlaylist: String?, onSelectedPlaylist: (String?) -> Unit, title: String, artist: String, playing: Boolean,
-    trackId: Long, chapters: List<MusicChapter>, onAddChapter: (String) -> Unit, onSeekChapter: (Long) -> Unit,
+    trackId: Long, chapters: List<MusicChapter>, onAddChapter: (String, Long) -> Unit, onSeekChapter: (Long) -> Unit,
     favorites: Set<Long>, playlists: Map<String, List<Long>>, recentlyPlayed: List<Long>, queueIds: List<Long>, fullPlayer: Boolean,
     onPlay: (MusicTrack) -> Unit, onToggle: () -> Unit, onPrevious: () -> Unit, onNext: () -> Unit, onScan: () -> Unit,
     onOpenPlayer: () -> Unit, onClosePlayer: () -> Unit, onCreatePlaylist: () -> Unit,
     onFavorite: (MusicTrack) -> Unit, onUnfavorite: (MusicTrack) -> Unit, onAdd: (MusicTrack) -> Unit,
     onCreate: (String) -> Unit, onAddToPlaylist: (String, MusicTrack) -> Unit, onDeletePlaylist: (String) -> Unit, onSharePlaylist: (String) -> Unit,
     onPlayChosen: (List<MusicTrack>, MusicTrack) -> Unit, position: Long, duration: Long, onSeek: (Long) -> Unit, shuffleEnabled: Boolean, onShuffle: () -> Unit, onRepeat: () -> Unit, repeatMode: Int, eqAvailable: Boolean,
-    onEqBand: (Int, Int) -> Unit, onBass: (Int) -> Unit, onReverb: (Short) -> Unit,
+    onEqBand: (Int, Int) -> Unit, onBass: (Int) -> Unit, onReverb: (Short) -> Unit, onVirtualizer: (Int) -> Unit,
     cloudEmail: String, cloudToken: String, cloudMessage: String, cloudBusy: Boolean,
     onCloudAuth: (String, String, Boolean) -> Unit, onCloudUpload: () -> Unit, onCloudRestore: () -> Unit, onCloudLogout: () -> Unit,
     trackArtworks: Map<Long, String>, trackArtists: Map<Long, String>, profileImageUri: String?,
@@ -905,7 +1173,7 @@ private fun SoniclyApp(
     } else {
     Column(Modifier.fillMaxSize().background(Ink)) {
         if (fullPlayer) {
-            FullPlayer(title, artist, playing, onToggle, onPrevious, onNext, onClosePlayer, position, duration, onSeek, shuffleEnabled, onShuffle, onRepeat, repeatMode, eqAvailable, onEqBand, onBass, onReverb, chapters, onAddChapter, onSeekChapter, cloudToken, trackId, trackArtworks[trackId])
+            FullPlayer(title, artist, playing, onToggle, onPrevious, onNext, onClosePlayer, position, duration, onSeek, shuffleEnabled, onShuffle, onRepeat, repeatMode, eqAvailable, onEqBand, onBass, onReverb, onVirtualizer, chapters, onAddChapter, onSeekChapter, cloudToken, trackId, trackArtworks[trackId])
         } else {
             Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color(0xFF38254D), Ink))).padding(start = 22.dp, end = 22.dp, top = 20.dp, bottom = 16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -943,6 +1211,7 @@ private fun SoniclyApp(
             if (tab == "Playlists" && selectedPlaylist == null) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("YOUR COLLECTIONS", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { onSharePlaylist("*") }) { Icon(Icons.Default.Backup, null); Text("BACKUP ALL") }
                     TextButton(onClick = { createDialog = true }) { Icon(Icons.Default.Add, null); Text("CREATE") }
                 }
                 LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
@@ -968,7 +1237,7 @@ private fun SoniclyApp(
                                             showRenamePlaylistDialog = true
                                             playlistMenuName = null
                                         }, leadingIcon = { Icon(Icons.Default.Edit, null) })
-                                        DropdownMenuItem(text = { Text("Share playlist") }, onClick = {
+                                        DropdownMenuItem(text = { Text("Export / share Sonicly file") }, onClick = {
                                             onSharePlaylist(name)
                                             playlistMenuName = null
                                         }, leadingIcon = { Icon(Icons.Default.Share, null) })
@@ -996,6 +1265,7 @@ private fun SoniclyApp(
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                         TextButton(onClick = { onSelectedPlaylist(null) }) { Icon(Icons.Default.ArrowBack, null); Text("All playlists") }
                         Spacer(Modifier.weight(1f))
+                        TextButton(onClick = { onSharePlaylist(selectedPlaylist ?: "") }) { Icon(Icons.Default.Share, null); Text("Export") }
                         TextButton(onClick = {
                             renamePlaylistOriginal = selectedPlaylist ?: ""
                             renamePlaylistInput = selectedPlaylist ?: ""
@@ -1120,7 +1390,35 @@ private fun TrackRow(track: MusicTrack, tab: String, artworkUri: String?, artist
 }
 
 @Composable
-private fun FullPlayer(title: String, artist: String, playing: Boolean, onToggle: () -> Unit, onPrevious: () -> Unit, onNext: () -> Unit, onClose: () -> Unit, position: Long, duration: Long, onSeek: (Long) -> Unit, shuffleEnabled: Boolean, onShuffle: () -> Unit, onRepeat: () -> Unit, repeatMode: Int, eqAvailable: Boolean, onEqBand: (Int, Int) -> Unit, onBass: (Int) -> Unit, onReverb: (Short) -> Unit, chapters: List<MusicChapter>, onAddChapter: (String) -> Unit, onSeekChapter: (Long) -> Unit, cloudToken: String, trackId: Long, artworkUri: String?) {
+private fun VerticalEqFader(value: Float, onValueChange: (Float) -> Unit, modifier: Modifier = Modifier) {
+    Canvas(
+        modifier.pointerInput(Unit) {
+            detectDragGestures { change, _ ->
+                change.consume()
+                val progress = (1f - change.position.y / size.height.toFloat()).coerceIn(0f, 1f)
+                onValueChange(progress * 2f - 1f)
+            }
+        }.pointerInput(Unit) {
+            detectTapGestures { tap ->
+                val progress = (1f - tap.y / size.height.toFloat()).coerceIn(0f, 1f)
+                onValueChange(progress * 2f - 1f)
+            }
+        }
+    ) {
+        val centerX = size.width / 2f
+        val top = 8.dp.toPx()
+        val bottom = size.height - 8.dp.toPx()
+        val zeroY = top + (bottom - top) * 0.5f
+        val valueY = top + (bottom - top) * (1f - ((value.coerceIn(-1f, 1f) + 1f) / 2f))
+        drawLine(Color(0xFF51495F), Offset(centerX, top), Offset(centerX, bottom), 5.dp.toPx(), cap = StrokeCap.Round)
+        drawLine(Purple.copy(alpha = 0.8f), Offset(centerX, zeroY), Offset(centerX, valueY), 5.dp.toPx(), cap = StrokeCap.Round)
+        drawCircle(Color.White, 6.dp.toPx(), Offset(centerX, valueY))
+        drawCircle(Purple, 2.4.dp.toPx(), Offset(centerX, valueY))
+    }
+}
+
+@Composable
+private fun FullPlayer(title: String, artist: String, playing: Boolean, onToggle: () -> Unit, onPrevious: () -> Unit, onNext: () -> Unit, onClose: () -> Unit, position: Long, duration: Long, onSeek: (Long) -> Unit, shuffleEnabled: Boolean, onShuffle: () -> Unit, onRepeat: () -> Unit, repeatMode: Int, eqAvailable: Boolean, onEqBand: (Int, Int) -> Unit, onBass: (Int) -> Unit, onReverb: (Short) -> Unit, onVirtualizer: (Int) -> Unit, chapters: List<MusicChapter>, onAddChapter: (String, Long) -> Unit, onSeekChapter: (Long) -> Unit, cloudToken: String, trackId: Long, artworkUri: String?) {
     var showEffects by remember { mutableStateOf(false) }
     var showLyrics by remember { mutableStateOf(false) }
     var lyricsText by remember { mutableStateOf("") }
@@ -1188,68 +1486,144 @@ private fun FullPlayer(title: String, artist: String, playing: Boolean, onToggle
             }) { Text("Save & sync") }
             TextButton(onClick = { showLyrics = false }) { Text("Done") }
         } })
-    var showChapters by remember { mutableStateOf(false) }
-    var newChapterTitle by remember { mutableStateOf("") }
-    if (showChapters) AlertDialog(onDismissRequest = { showChapters = false }, title = { Text("Track chapters") },
-        text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Add a chapter at the current playback position, then tap any chapter to jump to it.")
-            OutlinedTextField(value = newChapterTitle, onValueChange = { newChapterTitle = it }, label = { Text("Chapter title") }, singleLine = true)
-            Button(enabled = newChapterTitle.isNotBlank(), onClick = { onAddChapter(newChapterTitle); newChapterTitle = "" }) { Text("Add at current position") }
-            if (chapters.isEmpty()) Text("No chapters saved for this track yet.")
-            chapters.forEach { chapter ->
-                TextButton(onClick = { onSeekChapter(chapter.positionMs); showChapters = false }) {
-                    Text("" + chapter.title + "  ·  " + formatTime(chapter.positionMs) + "")
-                }
+    var newChapterTitle by remember(trackId) { mutableStateOf("") }
+    var newChapterTime by remember(trackId) { mutableStateOf(formatTime(position)) }
+    var chapterTimeError by remember { mutableStateOf(false) }
+    val playerScrollState = rememberScrollState()
+    val audioPrefs = remember { lyricsContext.getSharedPreferences("sonicly_audio", Context.MODE_PRIVATE) }
+    val levels = remember(trackId) {
+        mutableStateListOf<Float>().apply {
+            repeat(5) { band -> add((audioPrefs.getInt("band_" + band, 0) / 1500f).coerceIn(-1f, 1f)) }
+        }
+    }
+    var bassLevel by remember(trackId) { mutableFloatStateOf(audioPrefs.getInt("bass", 0) / 1000f) }
+    var stereoWidth by remember(trackId) { mutableFloatStateOf(audioPrefs.getInt("virtualizer", 0) / 1000f) }
+    var reverbPreset by remember(trackId) { mutableStateOf(
+        when (audioPrefs.getInt("reverb", 0)) { 1 -> "Small room"; 3 -> "Large room"; 5 -> "Hall"; else -> "None" }
+    ) }
+    var customPresetName by remember { mutableStateOf("My preset") }
+    var customPresetAvailable by remember { mutableStateOf(audioPrefs.contains("custom_eq_bands")) }
+    if (showEffects) AlertDialog(
+        onDismissRequest = { showEffects = false },
+        title = {
+            Column {
+                Text("Audio laboratory", fontWeight = FontWeight.Bold)
+                Text("COMPACT 5-BAND EQUALIZER", color = Muted, fontSize = 10.sp, letterSpacing = 1.sp)
             }
-        } }, confirmButton = { TextButton(onClick = { showChapters = false }) { Text("Done") } })
-    val levels = remember { mutableStateListOf(0f, 0f, 0f, 0f, 0f) }
-    var bassLevel by remember { mutableFloatStateOf(0f) }
-    var reverbPreset by remember { mutableStateOf("None") }
-    if (showEffects) AlertDialog(onDismissRequest = { showEffects = false }, title = { Text("Audio laboratory") },
-        text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (!eqAvailable) Text("Audio effects are unavailable on this device or playback session.")
-            else {
-                Text("Five-band equalizer", fontWeight = FontWeight.Bold)
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    val presets = listOf("Flat" to listOf(0f, 0f, 0f, 0f, 0f),
-                        "Bass" to listOf(0.8f, 0.65f, 0.15f, -0.1f, 0f),
-                        "Vocal" to listOf(-0.2f, 0.1f, 0.55f, 0.45f, 0.1f),
-                        "Treble" to listOf(-0.35f, -0.15f, 0.1f, 0.6f, 0.8f))
-                    presets.forEach { (name, values) ->
-                        FilterChip(selected = false, onClick = {
-                            values.forEachIndexed { index, value ->
-                                levels[index] = value
-                                onEqBand(index, (value * 1500).toInt())
-                            }
-                        }, label = { Text(name) })
-                    }
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                    levels.forEachIndexed { index, value ->
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(48.dp)) {
-                            Text(listOf("60", "230", "910", "3.6k", "14k")[index], fontSize = 9.sp, color = Muted)
-                            Box(Modifier.width(34.dp).height(132.dp), contentAlignment = Alignment.Center) {
-                                Slider(
-                                    value = value,
-                                    onValueChange = { v -> levels[index] = v; onEqBand(index, (v * 1500).toInt()) },
-                                    valueRange = -1f..1f,
-                                    modifier = Modifier.requiredWidth(126.dp).requiredHeight(32.dp).rotate(-90f)
-                                )
-                            }
-                            Text("Hz", fontSize = 9.sp, color = Muted)
+        },
+        text = {
+            Column(
+                Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (!eqAvailable) {
+                    Text("Audio effects are unavailable for this playback session on this device.")
+                } else {
+                    val presets = listOf(
+                        "Flat" to listOf(0f, 0f, 0f, 0f, 0f),
+                        "Bass" to listOf(0.85f, 0.55f, 0.10f, -0.12f, -0.15f),
+                        "Vocal" to listOf(-0.25f, 0.05f, 0.55f, 0.45f, 0.15f),
+                        "Acoustic" to listOf(0.15f, 0.30f, 0.40f, 0.25f, 0.35f),
+                        "Rock" to listOf(0.55f, 0.30f, -0.05f, 0.35f, 0.55f),
+                        "Classical" to listOf(0.35f, 0.20f, -0.10f, 0.25f, 0.45f),
+                        "Treble" to listOf(-0.45f, -0.20f, 0.10f, 0.55f, 0.85f)
+                    )
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        presets.forEach { (name, values) ->
+                            FilterChip(selected = false, onClick = {
+                                values.forEachIndexed { index, value ->
+                                    levels[index] = value
+                                    onEqBand(index, (value * 1500).toInt())
+                                }
+                            }, label = { Text(name, fontSize = 11.sp) })
+                        }
+                        if (customPresetAvailable) {
+                            FilterChip(selected = false, onClick = {
+                                val saved = audioPrefs.getString("custom_eq_bands", "")!!.split(",")
+                                saved.forEachIndexed { index, raw ->
+                                    val value = raw.toFloatOrNull() ?: 0f
+                                    if (index < levels.size) { levels[index] = value; onEqBand(index, (value * 1500).toInt()) }
+                                }
+                                bassLevel = audioPrefs.getFloat("custom_eq_bass", 0f)
+                                stereoWidth = audioPrefs.getFloat("custom_eq_width", 0f)
+                                reverbPreset = audioPrefs.getString("custom_eq_reverb", "None") ?: "None"
+                                onBass((bassLevel * 1000).toInt())
+                                onVirtualizer((stereoWidth * 1000).toInt())
+                                onReverb(when (reverbPreset) { "Small room" -> 1; "Large room" -> 3; "Hall" -> 5; else -> 0 }.toShort())
+                            }, label = { Text(audioPrefs.getString("custom_eq_name", "My preset") ?: "My preset", fontSize = 11.sp) })
                         }
                     }
-                }
-                Text("Bass boost", fontWeight = FontWeight.Bold)
-                Slider(value = bassLevel, onValueChange = { bassLevel = it; onBass((it * 1000).toInt()) }, valueRange = 0f..1f)
-                Text("Reverb", fontWeight = FontWeight.Bold)
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    listOf("None" to 0, "Small room" to 1, "Large room" to 3, "Hall" to 5).forEach { (name, preset) ->
-                        FilterChip(selected = reverbPreset == name, onClick = { reverbPreset = name; onReverb(preset.toShort()) }, label = { Text(name) })
+                    Surface(color = Color(0xFF17131E), shape = RoundedCornerShape(16.dp)) {
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 7.dp, vertical = 10.dp)) {
+                            Text("FREQUENCY BANDS", color = Muted, fontSize = 9.sp, letterSpacing = 1.sp)
+                            Spacer(Modifier.height(3.dp))
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                                val frequencies = listOf("60", "230", "910", "3.6k", "14k")
+                                val labels = listOf("SUB", "LOW", "MID", "HIGH", "AIR")
+                                levels.forEachIndexed { index, value ->
+                                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Text(labels[index], color = Muted, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                                        Text(if (value >= 0f) "+" + (value * 12f).toInt().toString() else (value * 12f).toInt().toString(), color = Purple, fontSize = 10.sp)
+                                        VerticalEqFader(value, { v ->
+                                            levels[index] = v
+                                            onEqBand(index, (v * 1500).toInt())
+                                        }, Modifier.width(27.dp).height(88.dp))
+                                        Text(frequencies[index] + " Hz", color = Muted, fontSize = 8.sp, maxLines = 1)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Bass boost", color = Color.White, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                            Text((bassLevel * 100).toInt().toString() + "%", color = Purple, fontSize = 11.sp)
+                        }
+                        Slider(value = bassLevel, onValueChange = { bassLevel = it; onBass((it * 1000).toInt()) }, valueRange = 0f..1f)
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Stereo widen", color = Color.White, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                            Text((stereoWidth * 100).toInt().toString() + "%", color = Purple, fontSize = 11.sp)
+                        }
+                        Slider(value = stereoWidth, onValueChange = { stereoWidth = it; onVirtualizer((it * 1000).toInt()) }, valueRange = 0f..1f)
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Reverb", color = Color.White, fontSize = 12.sp)
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            listOf("None" to 0, "Small room" to 1, "Large room" to 3, "Hall" to 5).forEach { (name, preset) ->
+                                FilterChip(selected = reverbPreset == name, onClick = { reverbPreset = name; onReverb(preset.toShort()) }, label = { Text(name, fontSize = 10.sp) })
+                            }
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedTextField(value = customPresetName, onValueChange = { customPresetName = it.take(24) },
+                            modifier = Modifier.weight(1f), singleLine = true, label = { Text("Preset name") })
+                        TextButton(onClick = {
+                            audioPrefs.edit()
+                                .putString("custom_eq_name", customPresetName.trim().ifBlank { "My preset" })
+                                .putString("custom_eq_bands", levels.joinToString(","))
+                                .putFloat("custom_eq_bass", bassLevel)
+                                .putFloat("custom_eq_width", stereoWidth)
+                                .putString("custom_eq_reverb", reverbPreset)
+                                .apply()
+                            customPresetAvailable = true
+                        }) { Text("Save") }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        TextButton(onClick = {
+                            levels.indices.forEach { index -> levels[index] = 0f; onEqBand(index, 0) }
+                            bassLevel = 0f; onBass(0)
+                            stereoWidth = 0f; onVirtualizer(0)
+                            reverbPreset = "None"; onReverb(0)
+                        }) { Text("Reset") }
                     }
                 }
             }
-        } }, confirmButton = { TextButton(onClick = { showEffects = false }) { Text("Done") } })
+        },
+        confirmButton = { TextButton(onClick = { showEffects = false }) { Text("Done") } }
+    )
+
     val discAnimation = rememberInfiniteTransition()
     val discRotation by discAnimation.animateFloat(
         initialValue = 0f,
@@ -1264,7 +1638,7 @@ private fun FullPlayer(title: String, artist: String, playing: Boolean, onToggle
     val livePulse = if (playing) pulseAnimation else 0.96f
     Column(
         Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF30223F), Color(0xFF15131A), Ink)))
-            .padding(horizontal = 22.dp, vertical = 9.dp),
+            .verticalScroll(playerScrollState).padding(horizontal = 18.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -1275,8 +1649,8 @@ private fun FullPlayer(title: String, artist: String, playing: Boolean, onToggle
             }
             IconButton(onClick = { showEffects = true }) { Icon(Icons.Default.GraphicEq, "Audio laboratory", tint = Purple) }
         }
-        Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-            Box(Modifier.size(278.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().height(212.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(206.dp), contentAlignment = Alignment.Center) {
                 Canvas(Modifier.fillMaxSize()) {
                     val radius = size.minDimension / 2f
                     drawCircle(
@@ -1288,7 +1662,7 @@ private fun FullPlayer(title: String, artist: String, playing: Boolean, onToggle
                     drawCircle(color = Color.White.copy(alpha = 0.06f), radius = radius * 0.84f, style = Stroke(width = 1.dp.toPx()))
                 }
                 Box(
-                    Modifier.size(246.dp).rotate(discRotation).clip(CircleShape)
+                    Modifier.size(182.dp).rotate(discRotation).clip(CircleShape)
                         .background(Brush.radialGradient(listOf(Color(0xFF48434D), Color(0xFF17151B), Color(0xFF08080B)))),
                     contentAlignment = Alignment.Center
                 ) {
@@ -1302,7 +1676,7 @@ private fun FullPlayer(title: String, artist: String, playing: Boolean, onToggle
                         }
                         drawCircle(color = Color.Black.copy(alpha = 0.55f), radius = size.minDimension * 0.20f)
                     }
-                    LocalArtwork(artworkUri, Modifier.size(96.dp).clip(CircleShape), Icons.Default.GraphicEq)
+                    LocalArtwork(artworkUri, Modifier.size(76.dp).clip(CircleShape), Icons.Default.GraphicEq)
                 }
                 Box(Modifier.size(12.dp).clip(CircleShape).background(Color(0xFFDDD9E3)))
             }
@@ -1323,7 +1697,7 @@ private fun FullPlayer(title: String, artist: String, playing: Boolean, onToggle
             Text(formatTime(duration), color = Muted, fontSize = 11.sp)
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { showChapters = true }) { Icon(Icons.Default.Bookmarks, null); Spacer(Modifier.width(4.dp)); Text("Chapters") }
+            TextButton(onClick = { playerScope.launch { playerScrollState.animateScrollTo(playerScrollState.maxValue) } }) { Icon(Icons.Default.Bookmarks, null); Spacer(Modifier.width(4.dp)); Text("Chapters") }
             TextButton(onClick = { showLyrics = true }) { Icon(Icons.Default.MusicNote, null); Spacer(Modifier.width(4.dp)); Text("Lyrics") }
             IconButton(onClick = onShuffle) { Icon(Icons.Default.Shuffle, "Shuffle", tint = if (shuffleEnabled) Purple else Muted) }
             IconButton(onClick = onRepeat) { Icon(if (repeatMode == Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat, "Repeat", tint = if (repeatMode == Player.REPEAT_MODE_OFF) Muted else Purple) }
@@ -1337,8 +1711,81 @@ private fun FullPlayer(title: String, artist: String, playing: Boolean, onToggle
             IconButton(onClick = onNext) { Icon(Icons.Default.SkipNext, "Next", tint = Color.White, modifier = Modifier.size(35.dp)) }
             IconButton(onClick = { onSeek((position + 10000L).coerceAtMost(duration)) }) { Icon(Icons.Default.Forward10, "Forward 10 seconds", tint = Color.White) }
         }
-        Text("Vinyl spins during playback · outer ring pulses with the player", color = Muted, fontSize = 10.sp)
+        Text("Vinyl spins during playback · outer ring responds to playback", color = Muted, fontSize = 10.sp)
+        Spacer(Modifier.height(12.dp))
+        Surface(color = Panel, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Chapters", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                        Text("Add markers anywhere in this song. Tap a marker to jump there.", color = Muted, fontSize = 11.sp)
+                    }
+                    Text(chapters.size.toString(), color = Purple, fontWeight = FontWeight.Bold)
+                }
+                OutlinedTextField(value = newChapterTitle, onValueChange = { newChapterTitle = it.take(80) },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Chapter name") },
+                    placeholder = { Text("Intro, chorus, solo…") })
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = newChapterTime,
+                        onValueChange = { newChapterTime = it.filter { ch -> ch.isDigit() || ch == ':' }.take(8); chapterTimeError = false },
+                        modifier = Modifier.weight(1f), singleLine = true, label = { Text("Start time") },
+                        placeholder = { Text("0:30") }
+                    )
+                    Button(
+                        enabled = newChapterTitle.isNotBlank() && parseTimeToMs(newChapterTime) != null &&
+                            (duration <= 0L || (parseTimeToMs(newChapterTime) ?: Long.MAX_VALUE) <= duration),
+                        onClick = {
+                            val markerTime = parseTimeToMs(newChapterTime)
+                            if (markerTime != null) {
+                                onAddChapter(newChapterTitle, markerTime)
+                                newChapterTitle = ""
+                                chapterTimeError = false
+                            } else chapterTimeError = true
+                        }
+                    ) { Icon(Icons.Default.Add, null); Text("Add") }
+                }
+                if (chapterTimeError || (newChapterTime.isNotBlank() && parseTimeToMs(newChapterTime) == null)) {
+                    Text("Use minutes:seconds, for example 0:30 or 2:15.", color = Color(0xFFFFB4AB), fontSize = 11.sp)
+                }
+                if (duration > 0L && parseTimeToMs(newChapterTime)?.let { it > duration } == true) {
+                    Text("That timestamp is past the end of this song.", color = Color(0xFFFFB4AB), fontSize = 11.sp)
+                }
+                if (chapters.isEmpty()) {
+                    Text("No chapters yet. Add your first marker above.", color = Muted, fontSize = 12.sp)
+                } else {
+                    chapters.forEachIndexed { index, chapter ->
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFF211C2A)).clickable { onSeekChapter(chapter.positionMs) }
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text((index + 1).toString(), color = Purple, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Spacer(Modifier.width(10.dp))
+                            Text(chapter.title, color = Color.White, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(formatTime(chapter.positionMs), color = Muted, fontSize = 11.sp)
+                            Spacer(Modifier.width(5.dp))
+                            Icon(Icons.Default.PlayArrow, null, tint = Purple, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(22.dp))
     }
+}
+
+private fun parseTimeToMs(raw: String): Long? {
+    val parts = raw.trim().split(":")
+    if (parts.size !in 2..3 || parts.any { it.isBlank() }) return null
+    val values = parts.map { it.toLongOrNull() ?: return null }
+    if (values.any { it < 0L }) return null
+    if (values.size == 2 && values[1] >= 60L) return null
+    if (values.size == 3 && (values[1] >= 60L || values[2] >= 60L)) return null
+    val seconds = if (values.size == 2) values[0] * 60L + values[1]
+        else values[0] * 3600L + values[1] * 60L + values[2]
+    return seconds.takeIf { it <= Long.MAX_VALUE / 1000L }?.times(1000L)
 }
 
 private fun formatTime(milliseconds: Long): String {
