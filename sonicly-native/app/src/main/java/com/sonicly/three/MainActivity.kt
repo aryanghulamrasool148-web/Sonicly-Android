@@ -952,7 +952,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 private fun SoniclyApp(
     tracks: List<MusicTrack>, query: String, onQuery: (String) -> Unit, tab: String, onTab: (String) -> Unit,
@@ -1644,6 +1644,7 @@ private fun SheetSongAction(icon: androidx.compose.ui.graphics.vector.ImageVecto
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun TrackRow(track: MusicTrack, tab: String, artworkUri: String?, artistOverride: String?, favorite: Boolean, selectionMode: Boolean, selected: Boolean, onPlay: () -> Unit, onFavorite: () -> Unit, onAdd: () -> Unit, onLongPress: () -> Unit) {
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp)).background(Panel).combinedClickable(onClick = onPlay, onLongClick = onLongPress).padding(9.dp), verticalAlignment = Alignment.CenterVertically) {
